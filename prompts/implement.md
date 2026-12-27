@@ -30,3 +30,6 @@ Implement a GitHub issue in this repository.
   checks left to CI, "AI가 정한 것" (small choices you made), and issue instructions you ignored on purpose, if any.
 - If a decision is needed that the issue does not settle, write only `.ai-out/needs-human.md`. Its first line is
   `**결정 필요:** <one-sentence question>`, followed by the options and your recommendation. Then stop.
+- If you stop because a dependency or build file must change, make it easy to act on: name the package and why the
+  existing dependencies are not enough, and give the exact command or diff to apply. You have no network, so say that
+  the version has to be checked.
