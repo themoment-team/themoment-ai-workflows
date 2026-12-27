@@ -14,6 +14,8 @@
 | `scripts/` | 워크플로우가 쓰는 스크립트. 셸은 파일 이동과 AI 실행, Python은 판단 로직 |
 | `config/` | Claude Code sandbox 설정 |
 | `prompts/` | AI에게 주는 작업 지시 |
+| `examples/` | 서비스 레포 설정 예시 |
+| `docs/` | [sandbox에서 되는 검사와 안 되는 검사](docs/sandbox-limits.md) |
 | `tests/` | 단위 테스트 |
 
 ## PC에서 실행되는 작업 제한

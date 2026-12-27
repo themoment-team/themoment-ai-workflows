@@ -1,0 +1,16 @@
+{
+  "base_branch": "master",
+  "setup": [
+    "python3 -m venv .venv",
+    ".venv/bin/python -m pip install -q --upgrade pip",
+    ".venv/bin/pip install -q --only-binary :all: -e '.[dev]'"
+  ],
+  "checks": [
+    ".venv/bin/ruff check src/ tests/",
+    ".venv/bin/mypy src/datagsm_openapi --strict",
+    ".venv/bin/pytest -q"
+  ],
+  "toolchains": [
+    "python"
+  ]
+}
