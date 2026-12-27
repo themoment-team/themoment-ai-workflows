@@ -29,6 +29,7 @@ done <<<"$repo_env"
 agent=${AI_AGENT:-claude}
 echo "agent=$agent mode=$mode env=$("${clean_env[@]}" env | cut -d= -f1 | sort | tr '\n' ' ')"
 cd "$workdir"
+mkdir -p .ai-cache/home
 
 # sandbox 안에서 읽을 수 있게 할 프로그램 폴더를 Codex 설정 형식으로 출력한다
 readable_paths() {
@@ -82,6 +83,9 @@ $(readable_paths)
 ".claude" = "read"
 [permissions.ci.network]
 enabled = false
+[shell_environment_policy.set]
+# 도구가 실제 홈의 설정 파일을 읽으려다 막히면 실패한다(turbo의 Vercel 로그인 등). AI가 실행하는 명령에만 빈 홈을 준다
+HOME = "$workdir/.ai-cache/home"
 EOF
     "${clean_env[@]}" CODEX_HOME="$codex_home" codex exec --ephemeral --ignore-rules --disable apps \
       -c developer_instructions="$(cat "$guide")" "$prompt" </dev/null

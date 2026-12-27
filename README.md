@@ -13,6 +13,9 @@
 | `runner/` | 팀원 PC의 runner에 설치하는 파일 |
 | `scripts/` | 워크플로우가 쓰는 스크립트. 셸은 파일 이동과 AI 실행, Python은 판단 로직 |
 | `config/` | Claude Code sandbox 설정 |
+| `prompts/` | AI에게 주는 작업 지시 |
+| `examples/` | 서비스 레포 설정 예시 |
+| `docs/` | [sandbox에서 되는 검사와 안 되는 검사](docs/sandbox-limits.md) |
 | `tests/` | 단위 테스트 |
 
 ## PC에서 실행되는 작업 제한
@@ -36,10 +39,11 @@ AI가 이슈나 리뷰 글에 속더라도 PC의 로그인 정보가 새지 않�
 | `work/` | AI (sandbox 안) | 원본 `.git`이 없는 복사본. `.ai-in/`으로 입력을 받고 `.ai-out/`에 결과를 쓴다 |
 
 1. `prepare-work.sh`가 `clean/`에서 `work/`를 만든다. PR에 든 에이전트 설정은 기준 브랜치의 것으로 되돌리거나 거부한다.
-2. `install-deps.sh`가 의존성을 미리 설치한다. AI 단계에는 네트워크가 없다.
+2. `install-deps.sh`가 의존성을 미리 설치한다. AI 단계에는 네트워크가 없다. PR 작업이면 기준 브랜치의 코드로 설치해서 PR의 코드가 sandbox 밖에서 실행되지 않는다.
 3. `run-agent.sh`가 Claude Code나 Codex를 sandbox 안에서 실행한다. 토큰은 넘기지 않는다.
-4. `apply-ai-changes.sh`가 변경만 `clean/`으로 옮긴다. CI, 에이전트 설정, 링크, 의존성 변경은 거부한다.
-5. `guard-secrets.sh`와 `read-ai-output.sh`가 GitHub에 올리기 직전에 비밀값과 링크를 검사한다.
+4. Gradle처럼 AI의 sandbox에서 돌지 않는 검사는 `run-checks.sh`가 별도 sandbox에서 돌린다(Linux, WSL2만).
+5. `apply-ai-changes.sh`가 변경만 `clean/`으로 옮긴다. CI, 에이전트 설정, 링크, 의존성 변경은 거부하고 `clean/`을 원래대로 되돌린다.
+6. `guard-secrets.sh`와 `read-ai-output.sh`가 GitHub에 올리기 직전에 비밀값과 링크를 검사한다.
 
 ## 서비스 레포 설정
 
@@ -49,7 +53,8 @@ AI가 이슈나 리뷰 글에 속더라도 PC의 로그인 정보가 새지 않�
 |---|---|
 | `base_branch` | 자동화 PR의 대상 브랜치. 기본값 `develop` |
 | `setup` | AI 단계 전에 의존성을 설치하는 명령. 네트워크가 되는 sandbox 밖에서 실행된다 |
-| `checks` | AI가 sandbox 안에서 돌려 볼 검사 명령 |
+| `checks` | AI가 자기 sandbox 안에서 돌려 볼 검사 명령 |
+| `isolated_checks` | AI의 sandbox에서 돌지 않아 `run-checks.sh`가 돌릴 검사 명령. `/usr`에 설치된 도구와 `JAVA_HOME`만 쓸 수 있다 |
 | `env` | 검사에 필요한 환경 변수. 공개되는 파일이라 자리 표시용 값만 쓴다 |
 | `toolchains` | `node`, `java`, `python` 중 필요한 것 |
 

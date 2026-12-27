@@ -1,0 +1,32 @@
+{
+  "base_branch": "develop",
+  "setup": [
+    "pnpm install --frozen-lockfile --ignore-scripts"
+  ],
+  "checks": [
+    "pnpm check-types",
+    "pnpm test",
+    "pnpm lint",
+    "pnpm exec prettier --check . '!.ai-*/**'"
+  ],
+  "env": {
+    "API_BASE_URL": "http://localhost:8080",
+    "STATUS_WEB_BASE_URL": "http://localhost:8081",
+    "STATUS_OPENAPI_BASE_URL": "http://localhost:8082",
+    "STATUS_OAUTH_AUTHORIZATION_BASE_URL": "http://localhost:8083",
+    "STATUS_OAUTH_RESOURCE_BASE_URL": "http://localhost:8084",
+    "APP_CLIENT_URL": "http://localhost:3000",
+    "APP_ADMIN_URL": "http://localhost:3001",
+    "APP_DOCS_URL": "http://localhost:3002",
+    "APP_STATUS_URL": "http://localhost:3003",
+    "APP_OAUTH_URL": "http://localhost:3004",
+    "APP_PROJECTS_URL": "http://localhost:3005",
+    "OAUTH_AUTHORIZATION_BASE_URL": "http://localhost:8083",
+    "OAUTH_CLIENT_ID": "ci-client-id",
+    "OAUTH_CLIENT_SECRET": "ci-client-secret",
+    "HUSKY": "0"
+  },
+  "toolchains": [
+    "node"
+  ]
+}

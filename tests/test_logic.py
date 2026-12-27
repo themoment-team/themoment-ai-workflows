@@ -42,6 +42,16 @@ class RepoConfigTest(unittest.TestCase):
                 repo_config.parse(raw)
 
 
+class ExamplesTest(unittest.TestCase):
+    def test_examples_are_valid(self):
+        examples = list((support.SCRIPTS.parent / "examples").glob("*.json"))
+        self.assertTrue(examples)
+        for path in examples:
+            with self.subTest(path.name):
+                config = repo_config.parse(path.read_text())
+                self.assertTrue(config["checks"] or config["isolated_checks"])
+
+
 class PullRequestTest(unittest.TestCase):
     def reason(self, head="add/x", base="develop", repo="team/app", state="open"):
         head_repo = {"full_name": repo} if repo else None

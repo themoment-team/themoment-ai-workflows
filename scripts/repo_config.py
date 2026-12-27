@@ -8,7 +8,7 @@ import re
 import sys
 
 TOOLCHAINS = {"node", "java", "python"}
-KEYS = {"base_branch", "setup", "checks", "env", "toolchains"}
+KEYS = {"base_branch", "setup", "checks", "isolated_checks", "env", "toolchains"}
 # 실행되는 프로그램, 접속 대상, 로그인 위치를 바꾸는 변수는 레포 설정으로 정할 수 없다. AI 프로그램 자체에도 전달된다
 FORBIDDEN_ENV = re.compile(
     r"^(PATH|HOME|USER|SHELL|SHELLOPTS|ZDOTDIR|TMPDIR|BASH_ENV|ENV|IFS|JAVA_HOME|.*_PROXY|.*_OPTS|.*_OPTIONS"
@@ -52,6 +52,7 @@ def parse(text):
         "base_branch": base,
         "setup": _lines(raw, "setup"),
         "checks": _lines(raw, "checks"),
+        "isolated_checks": _lines(raw, "isolated_checks"),
         "env": env,
         "toolchains": toolchains,
     }
@@ -65,7 +66,7 @@ def _lines(raw, key):
 
 
 def main(argv):
-    """repo_config.py <base_branch|setup|checks|env|toolchains> <파일>: 값을 한 줄에 하나씩 출력한다."""
+    """repo_config.py <base_branch|setup|checks|isolated_checks|env|toolchains> <파일>: 값을 한 줄에 하나씩 출력한다."""
     key, path = argv
     try:
         with open(path, encoding="utf-8") as file:

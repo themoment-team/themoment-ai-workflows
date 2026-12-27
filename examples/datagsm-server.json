@@ -1,0 +1,12 @@
+{
+  "base_branch": "develop",
+  "setup": [
+    "./gradlew test --no-daemon"
+  ],
+  "isolated_checks": [
+    "./gradlew test :datagsm-common:testClasses -x :datagsm-common:test --offline --no-daemon"
+  ],
+  "toolchains": [
+    "java"
+  ]
+}
