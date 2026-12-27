@@ -11,6 +11,8 @@
 |---|---|
 | `team-guide.md` | runner의 AI가 모든 작업에서 따르는 팀 공통 지침 |
 | `runner/` | 팀원 PC의 runner에 설치하는 파일 |
+| `scripts/` | 워크플로우가 쓰는 스크립트. 셸은 파일 이동과 AI 실행, Python은 판단 로직 |
+| `config/` | Claude Code sandbox 설정 |
 | `tests/` | 단위 테스트 |
 
 ## PC에서 실행되는 작업 제한
@@ -24,10 +26,37 @@ runner의 `.env`에 아래 줄을 넣고 runner를 다시 시작하면 적용됩
 ACTIONS_RUNNER_HOOK_JOB_STARTED=<이 레포 경로>/runner/job-started.sh
 ```
 
+## AI를 실행하는 방법
+
+AI가 이슈나 리뷰 글에 속더라도 PC의 로그인 정보가 새지 않고, AI가 쓴 코드가 PC에서 실행되지 않게 하는 구조입니다.
+
+| 폴더 | 누가 쓰나 | 내용 |
+|---|---|---|
+| `clean/` | 스크립트 | 원본 checkout. 커밋과 push는 여기서만 한다 |
+| `work/` | AI (sandbox 안) | 원본 `.git`이 없는 복사본. `.ai-in/`으로 입력을 받고 `.ai-out/`에 결과를 쓴다 |
+
+1. `prepare-work.sh`가 `clean/`에서 `work/`를 만든다. PR에 든 에이전트 설정은 기준 브랜치의 것으로 되돌리거나 거부한다.
+2. `install-deps.sh`가 의존성을 미리 설치한다. AI 단계에는 네트워크가 없다.
+3. `run-agent.sh`가 Claude Code나 Codex를 sandbox 안에서 실행한다. 토큰은 넘기지 않는다.
+4. `apply-ai-changes.sh`가 변경만 `clean/`으로 옮긴다. CI, 에이전트 설정, 링크, 의존성 변경은 거부한다.
+5. `guard-secrets.sh`와 `read-ai-output.sh`가 GitHub에 올리기 직전에 비밀값과 링크를 검사한다.
+
+## 서비스 레포 설정
+
+각 레포의 기본 브랜치에 `.github/ai-workflows.json`을 둡니다. 모든 항목은 생략할 수 있습니다.
+
+| 항목 | 뜻 |
+|---|---|
+| `base_branch` | 자동화 PR의 대상 브랜치. 기본값 `develop` |
+| `setup` | AI 단계 전에 의존성을 설치하는 명령. 네트워크가 되는 sandbox 밖에서 실행된다 |
+| `checks` | AI가 sandbox 안에서 돌려 볼 검사 명령 |
+| `env` | 검사에 필요한 환경 변수. 공개되는 파일이라 자리 표시용 값만 쓴다 |
+| `toolchains` | `node`, `java`, `python` 중 필요한 것 |
+
 ## 검사
 
 ```bash
 python3 -m unittest discover -s tests
-shellcheck runner/*.sh
+shellcheck -x runner/*.sh scripts/*.sh
 actionlint
 ```

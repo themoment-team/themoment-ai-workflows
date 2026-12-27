@@ -1,5 +1,6 @@
-"""AI가 보는 폴더를 만들고(prepare-work) 결과를 가져오는(apply-ai-changes) 과정의 경계를 확인한다."""
+"""AI가 보는 폴더를 만들고(prepare-work, install-deps) 결과를 가져오는(apply-ai-changes) 과정의 경계를 확인한다."""
 
+import json
 import os
 import subprocess
 import unittest
@@ -90,6 +91,26 @@ class PrepareWorkTest(ScriptTest):
 
     def test_base_without_mode_is_an_error(self):
         self.assertEqual(self.run_script("prepare-work.sh", self.clean, self.work, "develop").returncode, 2)
+
+
+class InstallDepsTest(ScriptTest):
+    def install(self, *commands):
+        self.work.mkdir(exist_ok=True)
+        config = self.write(self.dir / "config.json", json.dumps({"setup": list(commands)}))
+        return self.run_script("install-deps.sh", self.work, config)
+
+    def test_runs_commands_in_order_inside_work(self):
+        self.assertEqual(self.install("echo 1 > a", "cat a > b").returncode, 0)
+        self.assertEqual((self.work / "b").read_text(), "1\n")
+
+    def test_stops_at_first_failure(self):
+        self.assertNotEqual(self.install("false", "touch later").returncode, 0)
+        self.assertFalse((self.work / "later").exists())
+
+    def test_refuses_files_shared_with_the_pc(self):
+        result = self.install(f"ln '{self.secret}' shared")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("하드링크", result.stdout)
 
 
 class ApplyChangesTest(ScriptTest):
