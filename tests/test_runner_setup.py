@@ -13,8 +13,8 @@ from pathlib import Path
 
 RUNNER = Path(__file__).resolve().parent.parent / "runner"
 TOKEN = "SECRET-REGISTRATION-TOKEN"
-SYSTEM_TOOLS = ("bash", "cat", "chmod", "cp", "dirname", "env", "grep", "gzip", "ls", "mkdir", "mktemp", "mv", "rm",
-                "sed", "tail", "tar")
+SYSTEM_TOOLS = ("bash", "cat", "chmod", "cp", "dirname", "env", "find", "grep", "gzip", "ls", "mkdir", "mktemp", "mv",
+                "rm", "sed", "tail", "tar")
 # 등록하는 순간의 상태를 남긴다
 FAKE_CONFIG = """#!/bin/bash
 echo "$*" >> "$FAKE/config-args"
@@ -169,7 +169,9 @@ class SetupTest(RunnerTest):
         self.install(GH_TOKEN="x", GITHUB_TOKEN="x")
 
     def test_second_run_only_refreshes_hook_and_settings(self):
-        self.install(JAVA_HOME="/opt/my java")
+        java = self.home / "my java"
+        java.mkdir()
+        self.install(JAVA_HOME=str(java))
         hook = self.dir / "hook/job-started.sh"
         hook.chmod(0o700)
         hook.write_text("exit 0\n")
@@ -182,7 +184,7 @@ class SetupTest(RunnerTest):
         self.assertEqual(len((self.fake / "config-args").read_text().splitlines()), 1)
         self.assertEqual(len((self.fake / "curl-args").read_text().splitlines()), 1)
         self.assertEqual(sorted(self.dotenv()), sorted([
-            f"ACTIONS_RUNNER_HOOK_JOB_STARTED={hook}", "AI_AGENT=claude", "JAVA_HOME=/opt/my java",
+            f"ACTIONS_RUNNER_HOOK_JOB_STARTED={hook}", "AI_AGENT=claude", f"JAVA_HOME={java}",
             "AI_RUNNER_LABEL=octocat", "MINE=1"]))
 
     def test_second_run_does_not_hide_a_changed_login(self):
@@ -199,6 +201,17 @@ class SetupTest(RunnerTest):
         (self.home / ".codex/auth.json").write_text("{}")
         self.install("--dir", str(self.dir), stdin=f"codex\n{TOKEN}\n")
         self.assertIn("AI_AGENT=codex", self.dotenv())
+
+    def test_stops_when_the_ai_is_logged_out(self):
+        (self.home / "logged-out").touch()
+        for agent in ("claude", "codex"):
+            with self.subTest(agent):
+                self.assert_stopped(self.setup_runner("--agent", agent), f"{agent}에 로그인되어 있지 않습니다")
+
+    def test_ignores_finder_metadata(self):
+        self.dir.mkdir()
+        (self.dir / ".DS_Store").touch()
+        self.install()
 
     def test_does_not_install_over_other_files(self):
         self.dir.mkdir()
@@ -280,6 +293,17 @@ class DoctorTest(RunnerTest):
     def test_finds_unusable_bwrap_on_linux(self):
         (self.home / "no-userns").touch()
         self.assert_problem("sandbox를 만들 수 없음", FAKE_OS="Linux")
+
+    def test_finds_a_java_home_that_no_longer_exists(self):
+        with open(self.dir / ".env", "a") as env:
+            env.write(f"JAVA_HOME={self.home}\n")
+        self.assertEqual(self.run_script("doctor.sh").returncode, 0)
+        self.replace_env(f"JAVA_HOME={self.home}", f"JAVA_HOME={self.home}/removed")
+        self.assert_problem("JAVA_HOME")
+
+    def test_checks_the_python_that_the_hook_uses(self):
+        # PATH 앞쪽의 python3가 아니라 시스템 폴더의 것을 본다
+        self.assertRegex(self.run_script("doctor.sh").stdout, r"통과  Python 3\.[0-9.]+ \(hook용\)")
 
     def test_finds_missing_program(self):
         (self.bin / "rsync").unlink()

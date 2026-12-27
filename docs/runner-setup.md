@@ -27,7 +27,7 @@ git clone https://github.com/themoment-team/themoment-ai-workflows.git
 bash themoment-ai-workflows/runner/setup.sh
 ```
 
-- AI를 미리 고르려면 `--agent claude`나 `--agent codex`, 설치 폴더를 바꾸려면 `--dir <폴더>`를 붙인다. 기본 폴더는 `~/actions-runner`다.
+- AI를 미리 고르려면 `--agent claude`나 `--agent codex`, 설치 폴더를 바꾸려면 `--dir <폴더>`를 붙인다. 기본 폴더는 `~/actions-runner`다. `--dir`을 썼으면 이 문서의 `~/actions-runner`를 그 폴더로 바꿔 읽는다.
 - 설치 폴더의 경로에는 공백이 없는 것이 좋다. 공백이 있는 경로에서 실제 runner의 작업은 확인하지 않았다.
 - Java 레포를 맡는다면 `JAVA_HOME`이 설정된 터미널에서 실행한다.
 - runner 라벨은 `gh`에 로그인한 아이디로 정해진다.
@@ -76,6 +76,7 @@ bash themoment-ai-workflows/runner/doctor.sh
    ```
 
    관리자가 토큰을 만드는 명령: `gh api -X POST orgs/themoment-team/actions/runners/remove-token --jq .token`
+   토큰을 받기 어려우면 관리자에게 조직 설정의 runner 목록에서 지워 달라고 해도 된다.
 3. 폴더를 지운다. 작업 로그도 함께 지워진다.
 
    ```bash
@@ -89,7 +90,7 @@ bash themoment-ai-workflows/runner/doctor.sh
 
 | 증상 | 해결 |
 |---|---|
-| SHA256이 없어 설치하지 않는다고 나옴 | 코드 오너가 [릴리스 페이지](https://github.com/actions/runner/releases/tag/v2.339.1)의 값을 `runner/setup.sh`에 채워야 한다 |
+| SHA256이 없어 설치하지 않는다고 나옴 | 코드 오너가 [릴리스 페이지](https://github.com/actions/runner/releases)에서 `runner/setup.sh`의 `version`과 같은 버전의 값을 채워야 한다 |
 | 등록하지 못함 | 토큰이 만료됐으면 새로 받는다. 같은 이름의 runner가 이미 있다고 나오면 관리자가 조직 설정의 runner 목록에서 지운다 |
 | 등록할 때 Dotnet Core 관련 파일이 없다고 나옴 (Ubuntu) | `cd ~/actions-runner && sudo ./bin/installdependencies.sh` |
 | gh 로그인과 runner 라벨이 다름 | `gh auth switch`로 계정을 바꾼다. 계정 자체를 바꾸려면 `./config.sh remove`로 등록을 지우고 `setup.sh`를 다시 실행한다 |

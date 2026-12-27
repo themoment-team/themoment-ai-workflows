@@ -92,12 +92,18 @@ fi
 login=$(gh api user --jq .login 2>/dev/null) || login=""
 [ -n "$login" ] || fail "gh 로그인을 확인할 수 없습니다. 'gh auth login'을 실행한 뒤 다시 실행해 주세요."
 
+if ! bash "$here/agent-login.sh" "$agent"; then
+  login_command="claude auth login"
+  [ "$agent" != codex ] || login_command="codex login"
+  fail "${agent}에 로그인되어 있지 않습니다. '$login_command'을 실행한 뒤 다시 실행해 주세요."
+fi
+
 registered=false
 [ ! -e "$dir/.runner" ] || registered=true
 if ! $registered; then
   [ -n "$sha256" ] || fail "runner $version ($os-$arch)의 SHA256이 runner/setup.sh에 없어 설치하지 않습니다. 코드 오너에게 알려 주세요."
   archive="$dir/actions-runner.tar.gz"
-  if [ ! -e "$dir/config.sh" ] && [ ! -e "$archive" ] && [ -n "$(ls -A "$dir" 2>/dev/null)" ]; then
+  if [ ! -e "$dir/config.sh" ] && [ ! -e "$archive" ] && [ -n "$(find "$dir" -mindepth 1 -maxdepth 1 ! -name .DS_Store 2>/dev/null)" ]; then
     fail "다른 파일이 있는 폴더에는 설치하지 않습니다: $dir"
   fi
   mkdir -p "$dir"

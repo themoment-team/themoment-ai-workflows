@@ -18,7 +18,7 @@ env_value() { sed -n "s/^$1=//p" "$dir/.env" 2>/dev/null | tail -n 1; }
 agent=$(env_value AI_AGENT) label=$(env_value AI_RUNNER_LABEL)
 
 # 프로그램과 버전
-tools="git gh rsync python3"
+tools="git gh rsync"
 case "$agent" in claude | codex) tools="$tools $agent" ;; esac
 [ "$(uname -s)" != Linux ] || tools="$tools bwrap socat"
 for tool in $tools; do
@@ -31,6 +31,12 @@ for tool in $tools; do
   found=$("$tool" "$option" 2>/dev/null </dev/null | grep -m 1 '[0-9]')
   if [ -n "$found" ]; then pass "$found"; else bad "$tool 실행 안 됨" "다시 설치하세요."; fi
 done
+# hook은 시스템 폴더의 python3만 쓴다
+if found=$(env PATH=/usr/bin:/bin:/usr/sbin:/sbin python3 --version 2>/dev/null); then
+  pass "$found (hook용)"
+else
+  bad "시스템 python3 실행 안 됨" "runner/setup.sh를 다시 실행하면 설치 명령을 알려 줍니다."
+fi
 if [ "$(uname -s)" = Linux ] && command -v bwrap >/dev/null; then
   if bwrap --unshare-all --ro-bind / / true 2>/dev/null; then
     pass "bwrap으로 sandbox를 만들 수 있음"
@@ -52,26 +58,19 @@ else
   pass "gh 로그인과 runner 라벨이 같음 ($login)"
 fi
 
-# run-agent.sh처럼 환경 변수의 API key와 토큰 없이도 로그인되는지 본다. 출력에는 계정 정보가 있어 버린다
-as_agent() {
-  env -i HOME="$HOME" USER="${USER:-$(id -un)}" LOGNAME="${USER:-$(id -un)}" PATH="$PATH" "$@" >/dev/null 2>&1 </dev/null
-}
 case "$agent" in
-  claude)
-    pass "AI_AGENT=claude"
-    if as_agent claude auth status; then pass "claude 로그인"; else bad "claude 로그인 안 됨" "'claude auth login'을 실행하세요."; fi
-    ;;
-  codex)
-    pass "AI_AGENT=codex"
-    # run-agent.sh는 이 파일로 로그인을 넘긴다
-    if [ -f "$HOME/.codex/auth.json" ] && as_agent codex login status; then
-      pass "codex 로그인"
-    else
-      bad "codex 로그인 안 됨" "'codex login'을 실행하세요."
-    fi
+  claude | codex)
+    pass "AI_AGENT=$agent"
+    login_command="claude auth login"
+    [ "$agent" != codex ] || login_command="codex login"
+    if bash "$here/agent-login.sh" "$agent"; then pass "$agent 로그인"; else bad "$agent 로그인 안 됨" "'$login_command'을 실행하세요."; fi
     ;;
   *) bad "AI_AGENT 값이 잘못됨: '$agent'" "runner/setup.sh --agent <claude 또는 codex>를 실행하세요." ;;
 esac
+java_home=$(env_value JAVA_HOME)
+if [ -n "$java_home" ]; then
+  if [ -d "$java_home" ]; then pass "JAVA_HOME이 있음"; else bad "JAVA_HOME 폴더가 없음: $java_home" "JAVA_HOME을 설정한 터미널에서 runner/setup.sh를 다시 실행하세요."; fi
+fi
 
 # hook
 hook="$dir/hook/job-started.sh"
