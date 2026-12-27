@@ -2,10 +2,16 @@
 
 import base64
 import json
+import os
 import re
+import subprocess
 import unittest
+from datetime import timedelta
 
 from support import SCRIPTS, GhTest
+
+os.environ.setdefault("GITHUB_REPOSITORY", "team/app")
+import run_review_chain  # noqa: E402
 
 REPO = "repos/team/app"
 BOT = "pr-agent-demo[bot]"
@@ -433,6 +439,63 @@ class PostReviewTest(GhTest):
                     self.assert_refused(review % text)
 
 
+class WaitForPcTest(ChainTest):
+    def wait(self, *polls, start="2026-12-28T11:59:00Z"):
+        """조회할 때마다 30초가 지난다. (결과, 기다린 횟수)를 돌려준다. 마지막 값은 계속 이어진다."""
+        now, waited, polls = [run_review_chain.parse_time(start)], [], list(polls)
+
+        def read():
+            found = polls.pop(0) if len(polls) > 1 else polls[0]
+            if found is None:
+                raise subprocess.CalledProcessError(1, "gh")
+            return found
+
+        def sleep():
+            waited.append(1)
+            now[0] += timedelta(seconds=30)
+
+        return run_review_chain.wait_for_pc(read, lambda: now[0], sleep), len(waited)
+
+    def test_ends_when_the_pc_takes_the_job(self):
+        queued = [{"status": "queued", "created_at": "2026-12-28T11:59:00Z"}]
+        for status in ("in_progress", "completed"):
+            with self.subTest(status):
+                self.assertEqual(self.wait(queued, queued, [{**queued[0], "status": status}]), (False, 2))
+        # 시작 직후에는 작업이 아직 없고, 조회가 잠깐 실패할 수도 있다
+        self.assertEqual(self.wait([], None, queued, [{**queued[0], "status": "in_progress"}]), (False, 3))
+
+    def test_reports_after_30_minutes(self):
+        queued = [{"status": "queued", "created_at": "2026-12-28T11:59:00Z"}]
+        self.assertEqual(self.wait(queued), (True, 61))
+
+    def test_calls_the_watchdog_when_jobs_cannot_be_read(self):
+        for found in (None, []):
+            with self.subTest(found):
+                late, waited = self.wait(found)
+                self.assertTrue(late)
+                # job의 제한 시간인 40분 안에 끝나야 한다
+                self.assertLess(waited * run_review_chain.PC_CHECK_INTERVAL, 37 * 60)
+
+    def test_failed_call_is_visible(self):
+        for name in ("review", "resolve"):
+            text = (SCRIPTS.parent / f".github/workflows/{name}.yml").read_text()
+            job = re.search(r"^  wait-for-pc:\n(.*?)(?=^  [\w-]+:\n)", text, re.M | re.S).group(1)
+            self.assertNotIn("continue-on-error", job)
+
+    def run_command(self, *jobs):
+        self.responses[f"GET {REPO}/actions/runs/50/jobs?per_page=100"] = {"jobs": [
+            {"status": "completed", "labels": ["ubuntu-latest"], "created_at": "2020-01-01T00:00:00Z"}, *jobs]}
+        self.ok("wait-for-pc", GITHUB_RUN_ID="50", DEFAULT_BRANCH="main")
+        return self.calls("POST")
+
+    def test_late_pc_calls_the_watchdog(self):
+        job = {"status": "queued", "labels": ["self-hosted", "a"], "created_at": "2020-01-01T00:00:00Z"}
+        [call] = self.run_command(job)
+        self.assertEqual(call["call"], DISPATCH)
+        self.assertEqual(call["body"], {"ref": "main", "inputs": {"job": "watchdog"}})
+        self.assertEqual(self.run_command({**job, "status": "in_progress"}), [])
+
+
 class TemplateTest(unittest.TestCase):
     TEXT = (SCRIPTS.parent / "templates/ai.yml").read_text()
 
@@ -459,6 +522,13 @@ class TemplateTest(unittest.TestCase):
 
     def job(self, name):
         return re.search(rf"^  {name}:\n(.*?)(?=^  [\w-]+:\n|\Z)", self.TEXT, re.M | re.S).group(1)
+
+    def test_jobs_that_wait_for_a_pc_can_call_the_watchdog(self):
+        for name in ("review", "resolve"):
+            with self.subTest(name):
+                self.assertIn("      actions: write\n", self.job(name))
+                text = (SCRIPTS.parent / f".github/workflows/{name}.yml").read_text()
+                self.assertIn("run_review_chain.py wait-for-pc", text)
 
     def test_review_and_resolve_never_overlap(self):
         for name in ("review", "resolve"):

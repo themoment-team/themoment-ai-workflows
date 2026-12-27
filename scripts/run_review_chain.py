@@ -5,6 +5,7 @@
         run_review_chain.py next                   REVIEWER의 작업이 끝난 뒤 다음 리뷰어를 부른다
         run_review_chain.py watchdog [현재 시각]    멈춘 리뷰어를 건너뛰고, 봇이 리뷰하지 않은 PR의 체인을 시작한다.
                                                    작성자 PC를 오래 기다리는 반영 작업은 PR에 알린다
+        run_review_chain.py wait-for-pc            이 실행의 작업을 PC가 받을 때까지 기다리고, 늦으면 watchdog을 부른다
 
 check는 리뷰어 PC에서도 한 번 더 돈다. 같은 리뷰어를 두 번 불러도 이미 끝난 차례는 여기서 걸러진다.
 """
@@ -32,6 +33,7 @@ RESOLVE_RUN_NAME = re.compile(r"(?:resolve|fix) #(\d+) ?")
 PC_WAIT = timedelta(minutes=30)
 BOT_WAIT = timedelta(minutes=20)
 MAX_AGE = timedelta(hours=24)
+PC_CHECK_INTERVAL = 30
 
 
 def base_branch():
@@ -68,9 +70,12 @@ def waiting_reviewers(pull, since):
         gh.api_list(f"repos/{REPOSITORY}/pulls/{pull['number']}/reviews?"), get_comments(pull))
 
 
+def run_workflow(branch, inputs):
+    gh.api(f"repos/{REPOSITORY}/actions/workflows/ai.yml/dispatches", "POST", {"ref": branch, "inputs": inputs})
+
+
 def dispatch(pull, **inputs):
-    gh.api(f"repos/{REPOSITORY}/actions/workflows/ai.yml/dispatches", "POST", {
-        "ref": pull["base"]["repo"]["default_branch"], "inputs": {"pr": str(pull["number"]), **inputs}})
+    run_workflow(pull["base"]["repo"]["default_branch"], {"pr": str(pull["number"]), **inputs})
 
 
 def call_next(pull, waiting):
@@ -139,11 +144,44 @@ def next_reviewer(number, reviewer):
     finish_turn(pull, reviewer, f"[리뷰 작업]({os.environ['RUN_URL']})이 끝나지 못해" if failed else None)
 
 
+def pc_jobs(run_id):
+    jobs = gh.api(f"repos/{REPOSITORY}/actions/runs/{run_id}/jobs?per_page=100")["jobs"]
+    return [job for job in jobs if "self-hosted" in job["labels"]]
+
+
+def is_late(jobs, now):
+    # 실행 중인 작업은 건드리지 않는다
+    return any(job["status"] == "queued" and now - parse_time(job["created_at"]) > PC_WAIT for job in jobs)
+
+
 def pc_is_late(run, now):
-    jobs = gh.api(f"repos/{REPOSITORY}/actions/runs/{run['id']}/jobs?per_page=100")["jobs"]
-    # 실행 중인 작업과 GitHub 기본 runner를 기다리는 작업은 건드리지 않는다
-    return any(job["status"] == "queued" and "self-hosted" in job["labels"]
-               and now - parse_time(job["created_at"]) > PC_WAIT for job in jobs)
+    return is_late(pc_jobs(run["id"]), now)
+
+
+def wait_for_pc(read, now, sleep):
+    """PC가 작업을 받으면 False, PC_WAIT가 지나도록 받지 않으면 True. 끝까지 조회하지 못해도 True다."""
+    give_up = now() + PC_WAIT + timedelta(minutes=5)
+    while True:
+        try:
+            jobs = read()
+        except subprocess.CalledProcessError:
+            # 잠깐 조회하지 못한 것은 다음에 다시 본다
+            jobs = []
+        if jobs and all(job["status"] != "queued" for job in jobs):
+            return False
+        if is_late(jobs, now()) or now() >= give_up:
+            return True
+        sleep()
+
+
+def call_watchdog_if_pc_is_late():
+    """GitHub의 예약 실행은 몇 시간씩 늦거나 빠질 수 있어서, 기다리는 작업이 직접 watchdog을 부른다."""
+    if not wait_for_pc(lambda: pc_jobs(os.environ["GITHUB_RUN_ID"]), current_time,
+                       lambda: time.sleep(PC_CHECK_INTERVAL)):
+        print("PC가 작업을 받았습니다.")
+        return
+    run_workflow(os.environ["DEFAULT_BRANCH"], {"job": "watchdog"})
+    print("PC가 30분 넘게 응답하지 않아 watchdog을 불렀습니다.")
 
 
 def skip_if_stuck(run, base, now):
@@ -209,9 +247,16 @@ def parse_time(text):
     return datetime.strptime(text, TIME)
 
 
+def current_time():
+    return parse_time(time.strftime(TIME, time.gmtime()))
+
+
 def main(command, now=None):
     if command == "watchdog":
-        watchdog(parse_time(now or time.strftime(TIME, time.gmtime())))
+        watchdog(parse_time(now) if now else current_time())
+        return
+    if command == "wait-for-pc":
+        call_watchdog_if_pc_is_late()
         return
     number = int(os.environ["PR"])
     if command == "start":
