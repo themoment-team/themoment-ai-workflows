@@ -113,7 +113,8 @@ jobs:
       group: review-pr-${{ inputs.pr }}
       cancel-in-progress: false
     permissions:
-      actions: read
+      # PC가 응답하지 않으면 watchdog을 부른다
+      actions: write
       checks: read
       contents: read
       issues: write
@@ -148,7 +149,7 @@ jobs:
       bot: ${{ vars.REVIEW_BOT_LOGIN }}
 
   watchdog:
-    # 예약 실행은 GitHub 사정으로 늦어질 수 있어 사람이 바로 실행할 수도 있다
+    # 예약 실행은 GitHub 사정으로 늦거나 빠질 수 있다. PC를 기다리는 작업과 사람도 부른다
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.job == 'watchdog')
     concurrency:
       group: watchdog

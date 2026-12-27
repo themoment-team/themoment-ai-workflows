@@ -128,6 +128,30 @@ jobs:
           COMMIT: ${{ steps.target.outputs.sha }}
         run: python3 .ai-workflows/scripts/post_review.py work files.json "$COMMIT"
 
+  wait-for-pc:
+    name: Wait for PC
+    needs: check
+    if: needs.check.outputs.sha != ''
+    # PC가 작업을 받으면 바로 끝난다. 예약 실행이 늦어도 30분 뒤에는 watchdog이 돌게 한다
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: themoment-team/themoment-ai-workflows
+          ref: ${{ job.workflow_sha || 'workflow-sha-missing' }}
+          path: .ai-workflows
+          persist-credentials: false
+      - name: PC가 30분 넘게 받지 않으면 watchdog 부르기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: python3 .ai-workflows/scripts/run_review_chain.py wait-for-pc
+
   next:
     name: Call next reviewer
     needs: [check, review]
