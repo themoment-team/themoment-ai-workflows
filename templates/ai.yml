@@ -14,12 +14,12 @@ on:
       job:
         description: 실행할 작업
         type: choice
-        options: [review, start]
+        options: [review, start, watchdog]
         required: true
       pr:
-        description: PR 번호
+        description: PR 번호(watchdog이면 비워 둔다)
         type: string
-        required: true
+        default: ""
       reviewer:
         description: 리뷰어(review일 때만)
         type: string
@@ -80,7 +80,8 @@ jobs:
       bot: ${{ vars.REVIEW_BOT_LOGIN }}
 
   watchdog:
-    if: github.event_name == 'schedule'
+    # 예약 실행은 GitHub 사정으로 늦어질 수 있어 사람이 바로 실행할 수도 있다
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.job == 'watchdog')
     concurrency:
       group: watchdog
       cancel-in-progress: false
