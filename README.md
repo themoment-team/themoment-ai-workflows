@@ -12,7 +12,7 @@
 | `team-guide.md` | runner의 AI가 모든 작업에서 따르는 팀 공통 지침 |
 | `runner/` | 팀원 PC의 runner에 설치하는 파일 |
 | `scripts/` | 워크플로우가 쓰는 스크립트. 셸은 파일 이동과 AI 실행, Python은 판단 로직 |
-| `config/` | Claude Code sandbox 설정 |
+| `config/` | Claude Code sandbox 설정, Discord 사용자 ID |
 | `prompts/` | AI에게 주는 작업 지시 |
 | `.github/workflows/implement.yml` | `ai-ready` 이슈를 구현하고 PR을 여는 reusable workflow |
 | `.github/workflows/start-review.yml`, `review.yml` | 팀원 AI 리뷰를 순서대로 이어 가는 reusable workflow |
@@ -93,6 +93,31 @@ AI가 이슈나 리뷰 글에 속더라도 PC의 로그인 정보가 새지 않�
 | `isolated_checks` | AI의 sandbox에서 돌지 않아 `run-checks.sh`가 돌릴 검사 명령. `/usr`에 설치된 도구와 `JAVA_HOME`만 쓸 수 있다 |
 | `env` | 검사에 필요한 환경 변수. 공개되는 파일이라 자리 표시용 값만 쓴다 |
 | `toolchains` | `node`, `java`, `python` 중 필요한 것 |
+
+## Discord 알림
+
+`scripts/notify_discord.py`가 사람이 볼 일을 Discord 채널에 알립니다. 아직 워크플로우에 연결하지 않았습니다.
+
+```bash
+python3 scripts/notify_discord.py <종류> <GitHub 링크> [받을 사람의 GitHub 아이디...]
+```
+
+| 종류 | 언제 |
+|---|---|
+| `needs-human` | 결정 필요. 이슈에 남긴 글을 stdin으로 받아 첫 줄을 전달한다 |
+| `merge-approval` | 머지 승인 요청 |
+| `no-response` | 봇 무응답이나 대기 초과 |
+| `reviewer-skipped` | 리뷰어 건너뜀. 받을 사람은 건너뛴 리뷰어 |
+| `job-failed` | 작업 실패 |
+| `dev-check-failed` | dev 검증 실패 |
+
+웹훅 주소는 비밀값이므로 환경 변수 `DISCORD_WEBHOOK_URL`로만 넘깁니다. 주소가 없거나 전송에 실패하면 경고만 남기고 작업은 계속됩니다.
+
+멘션을 받으려면 `config/discord-ids.json`에 GitHub 아이디와 Discord 사용자 ID를 문자열로 적습니다. 없는 사람은 GitHub 아이디가 글자로 나옵니다. 공개 레포이므로 본인이 동의한 ID만 넣습니다.
+
+```json
+{ "github-login": "123456789012345678" }
+```
 
 ## 검사
 
