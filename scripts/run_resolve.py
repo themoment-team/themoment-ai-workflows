@@ -33,6 +33,7 @@ CI_INTERVAL = 30
 CI_POLLS = 40
 # push한 직후에는 CI가 아직 조회되지 않는다
 CI_GRACE_POLLS = 4
+PLAIN_URL = re.compile(r"https://[^\s()<>@\[\]]+")
 RESULTS = {
     "passed": "CI를 통과했습니다.",
     "timeout": "CI가 20분 안에 끝나지 않았습니다.",
@@ -145,6 +146,12 @@ def comment(number, text):
     gh.comment(REPOSITORY, number, review_chain.finished_mark(os.environ["JOB"]) + text)
 
 
+def check_link(found):
+    """검사 이름과 링크. 커밋 상태의 링크는 GitHub이 만든 값이 아니므로 평범한 주소일 때만 건다."""
+    name = review_post.harmless(found["name"])
+    return f"[{name}]({found['url']})" if PLAIN_URL.fullmatch(found["url"]) else name
+
+
 def finish(number, interval=CI_INTERVAL):
     sha, commit, checks = os.environ["SHA"], os.environ["COMMIT"], os.environ["CHECKS"]
     state, failed = wait_for_ci(lambda: ci_status.read(REPOSITORY, sha), lambda: time.sleep(float(interval)))
@@ -165,7 +172,7 @@ def finish(number, interval=CI_INTERVAL):
     left = [found for found in findings if outcomes[found["id"]] != "applied"]
     risks = risk.report(risk.signals(gh.api_list(f"repos/{REPOSITORY}/pulls/{number}/files?"), left, risk.load_rules()))
     if state == "failed":
-        names = "\n".join(f"- [{review_post.harmless(found['name'])}]({found['url']})" for found in failed)
+        names = "\n".join(f"- {check_link(found)}" for found in failed)
         comment(number, f"{review_chain.HANDED_OVER_MARK}\n@{author} {done} CI가 실패했습니다. "
                         f"다시 시도하지 않으니 직접 확인해 주세요.\n\n{names}\n\n{risks}")
         gh.add_label(REPOSITORY, number, "needs-human")
