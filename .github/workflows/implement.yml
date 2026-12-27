@@ -1,0 +1,148 @@
+name: implement
+
+# 서비스 레포의 ai.yml(templates/ai.yml)이 부른다. 이슈 하나를 담당자 PC의 AI가 구현하고 PR을 연다.
+on:
+  workflow_call:
+    inputs:
+      issue:
+        description: 구현할 이슈 번호
+        type: number
+        required: true
+
+permissions: {}
+
+jobs:
+  check:
+    name: Check issue
+    # 통과하기 전에는 팀원 PC에 작업을 보내지 않는다
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    outputs:
+      owner: ${{ steps.check.outputs.owner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: themoment-team/themoment-ai-workflows
+          ref: ${{ job.workflow_sha }}
+          path: .ai-workflows
+          persist-credentials: false
+      - name: 담당자, 권한, 중복 PR 확인
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ inputs.issue }}
+        run: python3 .ai-workflows/scripts/check_issue.py
+
+  implement:
+    name: Implement
+    needs: check
+    if: needs.check.outputs.owner != ''
+    runs-on: [self-hosted, "${{ needs.check.outputs.owner }}"]
+    # job의 제한 시간을 넘기면 실패가 아니라 취소로 끝날 수 있어, 오래 걸리는 step의 제한 시간 합보다 길게 둔다
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    env:
+      CONFIG: config/.github/ai-workflows.json
+      ISSUE: ${{ inputs.issue }}
+      OWNER: ${{ needs.check.outputs.owner }}
+    steps:
+      - name: 작업 폴더 비우기
+        run: find "${GITHUB_WORKSPACE:?}" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: themoment-team/themoment-ai-workflows
+          ref: ${{ job.workflow_sha }}
+          path: .ai-workflows
+          persist-credentials: false
+      - name: PC의 gh 로그인이 담당자인지 확인
+        id: login
+        run: bash .ai-workflows/scripts/check-login.sh "$OWNER"
+
+      # 설정은 항상 기본 브랜치의 파일을 쓴다
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/${{ github.event.repository.default_branch }}
+          path: config
+          sparse-checkout: .github/ai-workflows.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: 레포 설정 읽기
+        id: config
+        run: |
+          base=$(python3 .ai-workflows/scripts/repo_config.py base_branch "$CONFIG")
+          isolated=$(python3 .ai-workflows/scripts/repo_config.py isolated_checks "$CONFIG")
+          echo "base_branch=$base" >> "$GITHUB_OUTPUT"
+          echo "isolated=${isolated:+true}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/${{ steps.config.outputs.base_branch }}
+          path: clean
+          persist-credentials: false
+
+      - name: AI의 작업 폴더 만들기
+        run: bash .ai-workflows/scripts/prepare-work.sh clean work
+      - name: 이슈의 제목과 본문, 검사 목록 넣기
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE" --jq '"# \(.title)\n\n\(.body // "")"' > work/.ai-in/issue.md
+          python3 .ai-workflows/scripts/repo_config.py checks "$CONFIG" > work/.ai-in/checks.txt
+      - name: 의존성 설치
+        timeout-minutes: 30
+        run: bash .ai-workflows/scripts/install-deps.sh work "$CONFIG"
+
+      - name: AI가 sandbox 안에서 구현
+        timeout-minutes: 60
+        run: |
+          bash .ai-workflows/scripts/run-logged.sh ai-log.txt \
+            bash .ai-workflows/scripts/run-agent.sh work .ai-workflows/prompts/implement.md edit "$CONFIG"
+
+      # 실패해도 PR은 열고 결과를 본문에 적는다
+      - name: 별도 sandbox에서 검사
+        id: checks
+        if: steps.config.outputs.isolated == 'true'
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          code=0
+          bash .ai-workflows/scripts/run-logged.sh checks-log.txt \
+            bash .ai-workflows/scripts/run-checks.sh work "$CONFIG" || code=$?
+          if [ "$code" = 3 ]; then
+            echo "result=ci" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          exit "$code"
+
+      - name: PR을 열거나 사람에게 넘기기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_EMAIL: ${{ steps.login.outputs.email }}
+          BASE_BRANCH: ${{ steps.config.outputs.base_branch }}
+          CHECKS: ${{ steps.checks.outputs.result || steps.checks.outcome }}
+        run: python3 .ai-workflows/scripts/publish_result.py work clean
+
+  report-failure:
+    name: Report failure
+    needs: [check, implement]
+    # PC가 꺼지거나 job-started.sh가 거부해도 알리도록 별도 job에 둔다. 사람이 취소한 경우는 failure()가 아니다
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: 이슈에 실패 알리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ inputs.issue }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" --silent \
+            -f body="AI 작업이 실패했습니다. [실행 기록]($RUN_URL)을 확인한 뒤 \`ai-ready\` 라벨을 뗐다가 다시 붙여 주세요."

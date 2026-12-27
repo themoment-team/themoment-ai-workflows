@@ -14,9 +14,20 @@
 | `scripts/` | 워크플로우가 쓰는 스크립트. 셸은 파일 이동과 AI 실행, Python은 판단 로직 |
 | `config/` | Claude Code sandbox 설정 |
 | `prompts/` | AI에게 주는 작업 지시 |
+| `.github/workflows/implement.yml` | `ai-ready` 이슈를 구현하고 PR을 여는 reusable workflow |
+| `templates/` | 서비스 레포에 두는 파일. `ai.yml`은 서비스 레포의 `.github/workflows/ai.yml`이 된다 |
 | `examples/` | 서비스 레포 설정 예시 |
 | `docs/` | [sandbox에서 되는 검사와 안 되는 검사](docs/sandbox-limits.md) |
 | `tests/` | 단위 테스트 |
+
+## 이슈를 구현시키기
+
+1. 이슈에 담당자를 한 명만 지정하고 `ai-ready` 라벨을 붙입니다. 작성자와 담당자 모두 레포 쓰기 권한이 있어야 합니다.
+2. 담당자 PC의 runner가 구현하고, 담당자의 `gh` 로그인으로 PR을 엽니다. runner의 라벨과 `gh` 로그인이 담당자의 GitHub 아이디와 같아야 합니다.
+3. AI가 정할 수 없는 일이 있으면 이슈에 질문을 남기고 `needs-human` 라벨을 붙입니다. 이슈 본문에 답을 적고 `ai-ready`를 다시 붙이면 새로 시작합니다. 코멘트는 AI에게 전달되지 않습니다.
+4. 거부되거나 실패하면 이유나 실행 기록이 이슈에 남습니다. 해결한 뒤 `ai-ready`를 뗐다가 다시 붙입니다.
+
+공개 로그에는 AI의 출력을 남기지 않습니다. 담당자 PC의 runner 작업 폴더에 있는 `ai-log.txt`와 `checks-log.txt`에서 볼 수 있고, 다음 작업이 시작되면 지워집니다.
 
 ## PC에서 실행되는 작업 제한
 
@@ -44,6 +55,7 @@ AI가 이슈나 리뷰 글에 속더라도 PC의 로그인 정보가 새지 않�
 4. Gradle처럼 AI의 sandbox에서 돌지 않는 검사는 `run-checks.sh`가 별도 sandbox에서 돌린다(Linux, WSL2만).
 5. `apply-ai-changes.sh`가 변경만 `clean/`으로 옮긴다. CI, 에이전트 설정, 링크, 의존성 변경은 거부하고 `clean/`을 원래대로 되돌린다.
 6. `guard-secrets.sh`와 `read-ai-output.sh`가 GitHub에 올리기 직전에 비밀값과 링크를 검사한다.
+7. `publish_result.py`가 커밋하고 PR을 열거나, 사람이 정해야 하는 일을 이슈에 넘긴다.
 
 ## 서비스 레포 설정
 

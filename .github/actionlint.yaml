@@ -1,0 +1,5 @@
+paths:
+  .github/workflows/implement.yml:
+    ignore:
+      # actionlint 1.7.12가 아직 모르는 속성이다. 호출된 reusable workflow의 커밋을 가리킨다
+      - 'property "workflow_sha" is not defined in object type'

@@ -1,8 +1,10 @@
 """ai-ready 이슈를 구현하는 워크플로우의 스크립트. 가짜 gh와 로컬 bare 원격으로 실행한다."""
 
+import re
+import subprocess
 import unittest
 
-from support import GhTest, ScriptTest
+from support import SCRIPTS, GhTest, ScriptTest
 
 REPO = "repos/team/app"
 TOKEN = "ghp" + "_" + "a" * 36
@@ -275,6 +277,25 @@ class PublishTest(GhTest):
             self.write(self.clean / ".git/hooks" / name, f"#!/bin/sh\ntouch '{self.dir}/ran'\n").chmod(0o755)
         self.published()
         self.assertFalse((self.dir / "ran").exists())
+
+
+class WorkflowFileTest(unittest.TestCase):
+    ROOT = SCRIPTS.parent
+
+    def test_expressions_never_reach_the_shell(self):
+        for path in (self.ROOT / ".github/workflows/implement.yml", self.ROOT / "templates/ai.yml"):
+            for line in path.read_text().splitlines():
+                if "${{" in line:
+                    with self.subTest(line):
+                        self.assertRegex(line, r"^\s+[\w-]+: ")
+                        self.assertNotRegex(line, r"^\s+(- )?run:")
+
+    def test_tokens_only_in_steps_that_need_them(self):
+        text = (self.ROOT / ".github/workflows/implement.yml").read_text()
+        steps = re.split(r"\n      - ", text)
+        with_token = {step.split("\n")[0] for step in steps if "github.token" in step}
+        self.assertEqual(with_token, {f"name: {name}" for name in (
+            "담당자, 권한, 중복 PR 확인", "이슈의 제목과 본문, 검사 목록 넣기", "PR을 열거나 사람에게 넘기기", "이슈에 실패 알리기")})
 
 
 if __name__ == "__main__":
