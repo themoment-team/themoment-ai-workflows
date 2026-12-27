@@ -11,10 +11,10 @@ PIPELINE_LOGIN = "github-actions[bot]"
 SKIP_MARK = re.compile(r"<!-- ai-review-skipped:([A-Za-z0-9-]+) -->")
 
 
-def skip_comment(reviewer):
+def skip_comment(reviewer, reason):
     return (
         f"<!-- ai-review-skipped:{reviewer} -->\n"
-        f"@{reviewer} PC(runner)가 응답하지 않아 AI 리뷰 순서를 건너뛰었습니다. 직접 리뷰는 언제든 가능합니다."
+        f"@{reviewer} {reason} AI 리뷰 순서를 건너뛰었습니다. 직접 리뷰는 언제든 가능합니다."
     )
 
 

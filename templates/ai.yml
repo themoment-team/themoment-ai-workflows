@@ -1,9 +1,31 @@
 # 하네스가 덮어쓰는 파일이다. 레포별 설정은 .github/ai-workflows.json에 둔다.
 name: ai
 
+# watchdog이 'review #<PR> <리뷰어>'로 리뷰 작업을 찾는다
+run-name: "${{ github.event_name == 'workflow_dispatch' && format('{0} #{1} {2}', inputs.job, inputs.pr, inputs.reviewer) || github.event_name == 'issues' && format('issue #{0} {1}', github.event.issue.number, github.event.label.name) || github.event_name == 'pull_request_review' && format('review submitted #{0}', github.event.pull_request.number) || 'watchdog' }}"
+
 on:
   issues:
     types: [labeled]
+  pull_request_review:
+    types: [submitted]
+  workflow_dispatch:
+    inputs:
+      job:
+        description: 실행할 작업
+        type: choice
+        options: [review, start, watchdog]
+        required: true
+      pr:
+        description: PR 번호(watchdog이면 비워 둔다)
+        type: string
+        default: ""
+      reviewer:
+        description: 리뷰어(review일 때만)
+        type: string
+        default: ""
+  schedule:
+    - cron: "*/10 * * * *"
 
 permissions: {}
 
@@ -20,3 +42,54 @@ jobs:
     uses: themoment-team/themoment-ai-workflows/.github/workflows/implement.yml@main
     with:
       issue: ${{ github.event.issue.number }}
+
+  start-review:
+    if: >-
+      (github.event_name == 'pull_request_review' && github.event.review.user.login == vars.REVIEW_BOT_LOGIN) ||
+      (github.event_name == 'workflow_dispatch' && inputs.job == 'start')
+    # 봇 이벤트와 watchdog이 함께 불러도 PR마다 하나씩 돌고, 늦은 쪽은 이미 시작한 체인을 보고 끝난다
+    concurrency:
+      group: start-review-${{ github.event.pull_request.number || inputs.pr }}
+      cancel-in-progress: false
+    permissions:
+      actions: write
+      contents: read
+      issues: write
+      pull-requests: write
+    uses: themoment-team/themoment-ai-workflows/.github/workflows/start-review.yml@main
+    with:
+      # dispatch 입력은 문자열이라 그대로 넘기면 메시지 없이 실패한다
+      pr: ${{ github.event.pull_request.number || fromJSON(inputs.pr) }}
+      reviewers: ${{ vars.AI_REVIEWERS }}
+
+  review:
+    if: github.event_name == 'workflow_dispatch' && inputs.job == 'review'
+    concurrency:
+      group: review-pr-${{ inputs.pr }}
+      cancel-in-progress: false
+    permissions:
+      actions: write
+      contents: read
+      issues: read
+      pull-requests: write
+    uses: themoment-team/themoment-ai-workflows/.github/workflows/review.yml@main
+    with:
+      pr: ${{ fromJSON(inputs.pr) }}
+      reviewer: ${{ inputs.reviewer }}
+      reviewers: ${{ vars.AI_REVIEWERS }}
+      bot: ${{ vars.REVIEW_BOT_LOGIN }}
+
+  watchdog:
+    # 예약 실행은 GitHub 사정으로 늦어질 수 있어 사람이 바로 실행할 수도 있다
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.job == 'watchdog')
+    concurrency:
+      group: watchdog
+      cancel-in-progress: false
+    permissions:
+      actions: write
+      contents: read
+      issues: read
+      pull-requests: write
+    uses: themoment-team/themoment-ai-workflows/.github/workflows/watchdog.yml@main
+    with:
+      reviewers: ${{ vars.AI_REVIEWERS }}

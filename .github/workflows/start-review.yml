@@ -1,0 +1,40 @@
+name: start-review
+
+# 서비스 레포의 ai.yml이 부른다. 리뷰 봇이 리뷰했거나 watchdog이 불렀을 때 팀원 AI 리뷰 체인을 시작한다.
+on:
+  workflow_call:
+    inputs:
+      pr:
+        description: PR 번호
+        type: number
+        required: true
+      reviewers:
+        description: 리뷰어 순서(쉼표로 구분)
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  start:
+    name: Start review chain
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: themoment-team/themoment-ai-workflows
+          ref: ${{ job.workflow_sha || 'workflow-sha-missing' }}
+          path: .ai-workflows
+          persist-credentials: false
+      - name: 대상 PR이면 라벨을 붙이고 첫 리뷰어 부르기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          AI_REVIEWERS: ${{ inputs.reviewers }}
+        run: python3 .ai-workflows/scripts/run_review_chain.py start

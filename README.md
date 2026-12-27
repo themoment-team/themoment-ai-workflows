@@ -15,6 +15,8 @@
 | `config/` | Claude Code sandbox 설정 |
 | `prompts/` | AI에게 주는 작업 지시 |
 | `.github/workflows/implement.yml` | `ai-ready` 이슈를 구현하고 PR을 여는 reusable workflow |
+| `.github/workflows/start-review.yml`, `review.yml` | 팀원 AI 리뷰를 순서대로 이어 가는 reusable workflow |
+| `.github/workflows/watchdog.yml` | 멈춘 리뷰 순서를 이어 주는 reusable workflow |
 | `templates/` | 서비스 레포에 두는 파일. `ai.yml`은 서비스 레포의 `.github/workflows/ai.yml`이 된다 |
 | `examples/` | 서비스 레포 설정 예시 |
 | `docs/` | [sandbox에서 되는 검사와 안 되는 검사](docs/sandbox-limits.md) |
@@ -28,6 +30,15 @@
 4. 거부되거나 실패하면 이유나 실행 기록이 이슈에 남습니다. 해결한 뒤 `ai-ready`를 뗐다가 다시 붙입니다.
 
 공개 로그에는 AI의 출력을 남기지 않습니다. 담당자 PC의 runner 작업 폴더에 있는 `ai-log.txt`와 `checks-log.txt`에서 볼 수 있고, 다음 작업이 시작되면 지워집니다.
+
+## 팀원 AI가 PR을 리뷰하기
+
+1. 리뷰 봇이 PR에 리뷰를 달면 `review:team` 라벨이 붙고 리뷰가 시작됩니다. 봇이 20분 안에 리뷰하지 않으면 봇 리뷰 없이 시작합니다.
+2. 레포나 조직 변수 `AI_REVIEWERS`(예: `alice,bob`)의 순서대로 한 명씩, 그 사람의 PC에서 AI가 리뷰하고 그 사람의 `gh` 로그인으로 올립니다. PR 작성자는 빠집니다. 아이디의 대소문자까지 GitHub과 같아야 합니다.
+3. 리뷰가 실패하거나 PC가 30분 넘게 응답하지 않으면 PR에 표시를 남기고 다음 사람으로 넘어갑니다. 이 확인은 10분마다 예약되지만 GitHub 사정으로 늦어질 수 있습니다. 급하면 Actions에서 `ai` 워크플로우를 `watchdog`으로 실행합니다.
+
+기준 브랜치로 가는 같은 레포의 PR만 리뷰합니다. fork, `hotfix/`, draft PR은 제외합니다. 리뷰는 항상 코멘트이고 approve하지 않습니다.
+한 PR의 리뷰 순서는 한 번만 돕니다. 도중에 사람이 실행을 취소하거나 PR을 draft로 바꾸면 거기서 멈춥니다. 이어 가려면 Actions에서 `ai` 워크플로우를 `review`, PR 번호, 이번 차례의 리뷰어로 실행합니다.
 
 ## PC에서 실행되는 작업 제한
 

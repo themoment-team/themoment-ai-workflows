@@ -32,13 +32,18 @@ def read_output(work, name):
     return result.stdout
 
 
-def hand_over(repository, issue, text):
-    """이슈에 남기고 사람을 기다린다. AI가 정한 파일 이름도 들어가므로 올리기 전에 검사한다."""
+def refuse_secrets(text):
+    """GitHub에 올릴 글에 비밀값이 있으면 끝낸다."""
     with tempfile.NamedTemporaryFile("w", encoding="utf-8") as file:
         file.write(text)
         file.flush()
         if script("guard-secrets.sh", file.name).returncode != 0:
             sys.exit(1)
+
+
+def hand_over(repository, issue, text):
+    """이슈에 남기고 사람을 기다린다. AI가 정한 파일 이름도 들어가므로 올리기 전에 검사한다."""
+    refuse_secrets(text)
     gh.comment(repository, issue, text)
     gh.add_label(repository, issue, "needs-human")
     gh.remove_label(repository, issue, "ai-ready")

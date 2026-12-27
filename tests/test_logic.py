@@ -128,7 +128,7 @@ class ReviewChainTest(unittest.TestCase):
         return review_chain.pending(["owner", "a", " b ", "", "A"], "Owner", self.SINCE, reviews, comments)
 
     def skip_mark(self, author):
-        return {"user": user(author), "created_at": self.LATER, "body": review_chain.skip_comment("a")}
+        return {"user": user(author), "created_at": self.LATER, "body": review_chain.skip_comment("a", "실패해")}
 
     def test_order_without_author_and_duplicates(self):
         self.assertEqual(self.pending(), ["a", "b"])
@@ -168,10 +168,27 @@ class ReviewPostTest(unittest.TestCase):
         self.assertIn("`b.js:5`", moved[1]["body"])
 
     def test_rejects_wrong_shape(self):
-        for bad in ([], {}, {"summary": 1}, {"summary": "x", "comments": {}}):
+        for bad in ([], {}, {"summary": 1}, {"summary": "x", "comments": {}}, {"summary": "x", "comments": ["x"]},
+                    {"summary": "x", "comments": [{"path": ["a.js"], "line": 1, "body": "x"}]}):
             with self.subTest(bad), self.assertRaises(ValueError):
                 review_post.build(bad, [], "sha")
         self.assertEqual(self.build({"path": "a.js", "line": 1}), [])
+
+    def test_bot_commands_become_plain_text(self):
+        for text, expected in (("/review", "\\/review"), ("a\n  /fix now", "a\n  \\/fix now"), ("a\r> - /ask", "a\r> - \\/ask"),
+                               ("\u00a0/review", "\u00a0\\/review"), ("@dependabot merge", "dependabot merge"),
+                               ("@@Claude fix", "Claude fix"), ("@claude/x", "claude/x"),
+                               ("src/a.js // 주석 @Override", "src/a.js // 주석 @Override")):
+            with self.subTest(text):
+                self.assertEqual(self.build({"path": "a.js", "line": 1, "body": text})[0]["body"], expected)
+                body = review_post.build({"summary": text}, [], "sha")["body"]
+                self.assertEqual(body, f"{review_post.HEADER}\n\n{expected}")
+
+    def test_command_in_a_moved_path_becomes_plain_text(self):
+        self.assertIn("\n\\/review", self.build({"path": "x\n/review", "line": 1, "body": "x"})[0]["body"])
+
+    def test_long_text_is_cut(self):
+        self.assertEqual(len(review_post.build({"summary": "\n" * 200_000}, [], "sha")["body"]), review_post.MAX_BODY)
 
 
 if __name__ == "__main__":
