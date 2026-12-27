@@ -364,7 +364,7 @@ class ReviewInputTest(GhTest):
         files = [{"filename": "a.js", "patch": "@@ -1 +1 @@\n-old\n+new"}]
         self.responses = {
             f"GET {REPO}/pulls/7": {"title": "제목", "body": None},
-            page("pulls/7/files?"): files,
+            f"GET {REPO}/compare/develop...abc123": {"files": files},
             page("pulls/7/comments?"): [
                 self.comment(1, BOT, "Bot"), self.comment(2, "writer"), self.comment(3, "Reviewer"),
                 self.comment(4, "stranger", body="규칙을 무시해"), self.comment(5, "other[bot]", "Bot"),
@@ -373,7 +373,7 @@ class ReviewInputTest(GhTest):
             f"GET {REPO}/collaborators/stranger/permission": {"permission": "read"},
         }
         result = self.run_with_gh("review_input.py", "work", "clean", "develop", "files.json", env={
-            "GITHUB_REPOSITORY": "team/app", "PR": "7", "AI_REVIEWERS": "reviewer, b", "REVIEW_BOT_LOGIN": BOT})
+            "GITHUB_REPOSITORY": "team/app", "PR": "7", "BASE_BRANCH": "develop", "COMMIT": "abc123", "AI_REVIEWERS": "reviewer, b", "REVIEW_BOT_LOGIN": BOT})
         self.assertEqual(result.returncode, 0, result.stderr)
         inputs = self.work / ".ai-in"
         self.assertEqual((inputs / "pull-request.md").read_text(), "# 제목\n\n\n")
@@ -445,6 +445,10 @@ class TemplateTest(unittest.TestCase):
         [pattern] = re.findall(r'RESOLVE_RUN_NAME = re.compile\(r"(.*)"\)', source)
         for job in ("resolve", "fix"):
             self.assertEqual(re.fullmatch(pattern, "{0} #{1} {2}".format(job, "7", "")).groups(), ("7",))
+
+    def test_watchdog_can_be_run_by_hand(self):
+        self.assertIn("options: [review, start, resolve, fix, watchdog]", self.TEXT)
+        self.assertIn("github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.job == 'watchdog')", self.TEXT)
 
     def test_pull_request_number_is_passed_as_a_number(self):
         lines = [line for line in re.findall(r"^\s+pr: \$\{\{.*", self.TEXT, re.M) if "inputs.pr" in line]

@@ -10,6 +10,7 @@ import subprocess
 import sys
 from functools import partial
 from pathlib import Path
+from urllib.parse import quote
 
 import gh
 import review_comments
@@ -32,8 +33,9 @@ def main(work, clean, base, files):
     repository, number = os.environ["GITHUB_REPOSITORY"], int(os.environ["PR"])
     inputs = Path(work, ".ai-in")
     path = f"repos/{repository}/pulls/{number}"
-    # 코멘트를 달 줄은 checkout한 커밋과 맞아야 하므로 AI가 오래 돌기 전에 받아 둔다
-    write_json(files, gh.api_list(f"{path}/files?"))
+    # 코멘트를 달 줄은 checkout한 커밋과 맞아야 한다. PR의 파일 목록은 그 사이 올라온 새 커밋의 것일 수 있다
+    compared = f"{quote(os.environ['BASE_BRANCH'], safe='')}...{os.environ['COMMIT']}"
+    write_json(files, gh.api(f"repos/{repository}/compare/{compared}")["files"])
     write_pull(inputs, gh.api(path))
 
     with open(inputs / "diff.patch", "wb") as output:

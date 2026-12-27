@@ -109,6 +109,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_BRANCH: ${{ steps.target.outputs.base }}
+          COMMIT: ${{ steps.target.outputs.sha }}
           REVIEW_BOT_LOGIN: ${{ inputs.bot }}
         run: python3 .ai-workflows/scripts/review_input.py work clean "origin/$BASE_BRANCH" files.json
 
