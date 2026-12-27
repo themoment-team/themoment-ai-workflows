@@ -152,6 +152,16 @@ class NotifyTest(unittest.TestCase):
                 self.assertLessEqual(len(content.encode("utf-16-le")) // 2, 2000)
                 self.assertTrue(content.endswith(f"…\n{LINK}"))
 
+    def test_many_receivers_do_not_break_the_limit(self):
+        body = self.payload("needs-human", LINK, *(f"login-{number:03}" for number in range(170)), text="가" * 5000)
+        self.assertLessEqual(len(body["content"]), 2000)
+
+    def test_secret_in_the_question_is_not_sent(self):
+        token = "ghp" + "_" + "a" * 36
+        content = self.question(f"**결정 필요:** {token} 를 쓸까요?")
+        self.assertNotIn("aaaa", content)
+        self.assertIn("링크를 확인해 주세요", content)
+
     def test_missing_webhook(self):
         self.assert_not_sent(self.notify("job-failed", LINK, webhook=""))
         self.assertEqual(self.server.requests, [])

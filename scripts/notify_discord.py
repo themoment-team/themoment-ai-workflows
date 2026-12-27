@@ -7,7 +7,9 @@
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -56,6 +58,15 @@ def decision(text):
     return line or "내용이 없습니다. 링크를 확인해 주세요."
 
 
+def has_secret(text):
+    """AI가 쓴 글을 PC 밖으로 보내기 전에 GitHub에 올릴 때와 같은 검사를 한다. 검사하지 못하면 있는 것으로 본다."""
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8") as file:
+        file.write(text)
+        file.flush()
+        guard = Path(__file__).with_name("guard-secrets.sh")
+        return subprocess.run(["bash", str(guard), file.name], stdout=subprocess.DEVNULL).returncode != 0
+
+
 def build(kind, link, logins, ids, text=""):
     ids = {login.lower(): user for login, user in ids.items()}
     logins = list(dict.fromkeys(login.lower() for login in logins if login))
@@ -66,7 +77,7 @@ def build(kind, link, logins, ids, text=""):
     if kind == "needs-human":
         sentence = decision(text)
         # escape하면 길이가 최대 두 배가 된다
-        room = (MAX_LENGTH - len(head) - len(tail)) // 2 - 1
+        room = max(1, (MAX_LENGTH - len(head) - len(tail)) // 2 - 1)
         if len(sentence) > room:
             sentence = sentence[:room - 1] + "…"
         head += f" {escape(sentence)}"
@@ -101,6 +112,8 @@ def notify(kind, link, *logins):
     if not GITHUB_LINK.fullmatch(link):
         return warn("GitHub 링크가 아니어서 Discord 알림을 보내지 않았습니다.")
     text = sys.stdin.buffer.read().decode("utf-8", "replace") if kind == "needs-human" else ""
+    if has_secret(text):
+        text = ""
     ids = json.loads(IDS_FILE.read_text(encoding="utf-8"))
     send(webhook, build(kind, link, logins, ids, text))
     print("Discord에 알렸습니다.")
