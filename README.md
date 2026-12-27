@@ -38,8 +38,9 @@ AI가 이슈나 리뷰 글에 속더라도 PC의 로그인 정보가 새지 않�
 1. `prepare-work.sh`가 `clean/`에서 `work/`를 만든다. PR에 든 에이전트 설정은 기준 브랜치의 것으로 되돌리거나 거부한다.
 2. `install-deps.sh`가 의존성을 미리 설치한다. AI 단계에는 네트워크가 없다.
 3. `run-agent.sh`가 Claude Code나 Codex를 sandbox 안에서 실행한다. 토큰은 넘기지 않는다.
-4. `apply-ai-changes.sh`가 변경만 `clean/`으로 옮긴다. CI, 에이전트 설정, 링크, 의존성 변경은 거부한다.
-5. `guard-secrets.sh`와 `read-ai-output.sh`가 GitHub에 올리기 직전에 비밀값과 링크를 검사한다.
+4. Gradle처럼 AI의 sandbox에서 돌지 않는 검사는 `run-checks.sh`가 별도 sandbox에서 돌린다(Linux, WSL2만).
+5. `apply-ai-changes.sh`가 변경만 `clean/`으로 옮긴다. CI, 에이전트 설정, 링크, 의존성 변경은 거부한다.
+6. `guard-secrets.sh`와 `read-ai-output.sh`가 GitHub에 올리기 직전에 비밀값과 링크를 검사한다.
 
 ## 서비스 레포 설정
 
