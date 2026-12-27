@@ -177,7 +177,7 @@ class ApplyChangesTest(ScriptTest):
         self.write(self.work / name, "changed")
         result = self.apply()
         self.assertEqual(result.returncode, code, result.stdout)
-        self.assertEqual([staged.lower() for staged in self.staged()], [name.lower()])
+        self.assertEqual(result.stdout.lower().splitlines()[1:], [name.lower()])
         subprocess.run(["git", "reset", "-q", "--hard"], cwd=self.work, check=True)
         subprocess.run(["git", "clean", "-fdqx", "-e", ".ai-*"], cwd=self.work, check=True)
         self.git("reset", "-q", "--hard")
@@ -210,6 +210,16 @@ class ApplyChangesTest(ScriptTest):
                      "requirements-dev.txt", "uv.lock"):
             with self.subTest(name):
                 self.assert_apply_result(name, 4)
+
+    def test_refused_changes_do_not_stay_in_clean(self):
+        for name in (".github/workflows/x.yml", "package.json"):
+            with self.subTest(name):
+                self.write(self.work / name, "evil")
+                self.write(self.work / ".gitignore", "cache/\n")
+                self.write(self.work / "cache/ignored.js", "evil")
+                self.assertNotEqual(self.apply().returncode, 0)
+                self.assertEqual(self.git("status", "--porcelain", "--ignored").stdout, "")
+                self.assertEqual((self.clean / "package.json").read_text(), "{}\n")
 
     def test_similar_names_are_normal_code(self):
         self.write(self.work / "src/gradle/Plugin.kt", "x")

@@ -4,9 +4,20 @@
 # 사용법: apply-ai-changes.sh <work> <clean>
 # 종료 코드: 1 = 허용하지 않는 변경, 4 = 의존성 변경(needs-human으로 넘김)
 set -euo pipefail
-work=$1 clean=$2
+work=$1 clean=$(cd "$2" && pwd)
 # shellcheck source=scripts/protected-paths.sh
 . "$(dirname "$0")/protected-paths.sh"
+
+# 거부하거나 실패하면 <clean>을 원래대로 되돌린다. 이후 단계가 AI의 변경을 커밋하지 못하게 한다
+restore_on_failure() {
+  local code=$?
+  [ "$code" = 0 ] || {
+    git -C "$clean" -c core.hooksPath=/dev/null reset -q --hard
+    git -C "$clean" clean -ffdxq
+  }
+  exit "$code"
+}
+trap restore_on_failure EXIT
 
 rsync -a --delete --no-specials --no-devices \
   --exclude=.git --exclude=/.ai-in --exclude=/.ai-out --exclude=/.ai-cache --exclude=node_modules --exclude=.venv \
