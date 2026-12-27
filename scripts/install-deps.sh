@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# AI 단계에는 네트워크가 없으므로 의존성을 미리 <work>에 설치한다. sandbox 밖에서 돌기 때문에
-# 기준 브랜치의 의존성 파일로만 실행한다. PR 작업은 prepare-work.sh refuse가 먼저 확인한다.
+# AI 단계에는 네트워크가 없으므로 의존성을 미리 <work>에 설치한다. sandbox 밖에서 돌고, 설치 명령은 레포의
+# 코드를 실행할 수 있다(Gradle 플러그인, 테스트 등). 그래서 PR 작업이면 기준 브랜치의 코드로 설치한 뒤 PR의 코드로 바꾼다.
 # 사용법: install-deps.sh <work> <레포 설정 파일>
 set -euo pipefail
 work=$(cd "$1" && pwd) config=$2
@@ -13,12 +13,20 @@ clean_env=(env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="$PATH" LANG="${LA
   GRADLE_USER_HOME="$work/.ai-cache/gradle")
 [ -z "${JAVA_HOME:-}" ] || clean_env+=(JAVA_HOME="$JAVA_HOME")
 
+work_git() { GIT_CONFIG_GLOBAL=/dev/null git -C "$work" -c core.hooksPath=/dev/null "$@"; }
+pull_request=false
+if work_git rev-parse -q --verify refs/tags/base >/dev/null; then
+  pull_request=true
+  work_git checkout -qf refs/tags/base
+fi
+
 commands=$(python3 "$here/repo_config.py" setup "$config")
 while IFS= read -r command; do
   [ -n "$command" ] || continue
   echo "+ $command"
   (cd "$work" && "${clean_env[@]}" bash -c "$command" </dev/null)
 done <<<"$commands"
+[ "$pull_request" = false ] || work_git checkout -qf work
 
 linked=$(find "$work" -type f -links +1 -print | sed -n 1,5p)
 if [ -n "$linked" ]; then

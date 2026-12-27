@@ -117,6 +117,49 @@ class InstallDepsTest(ScriptTest):
         self.assertIn("하드링크", result.stdout)
 
 
+class InstallForPullRequestTest(ScriptTest):
+    """설치는 sandbox 밖에서 돌기 때문에 PR의 코드가 실행되면 안 된다."""
+
+    def setUp(self):
+        super().setUp()
+        self.commit({**BASE_FILES, "setup.sh": "echo base > ran\n", "old.txt": "old"})
+        self.git("switch", "-qc", "pr")
+
+    def install(self, mode, command):
+        prepared = self.run_script("prepare-work.sh", self.clean, self.work, "develop", mode)
+        self.assertEqual(prepared.returncode, 0, prepared.stdout + prepared.stderr)
+        config = self.write(self.dir / "config.json", json.dumps({"setup": [command]}))
+        result = self.run_script("install-deps.sh", self.work, config)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_setup_runs_base_code_and_ai_sees_the_pull_request(self):
+        (self.clean / "old.txt").unlink()
+        self.commit({"setup.sh": "echo evil > ran\n", "new.txt": "new"})
+        for mode in ("restore", "refuse"):
+            with self.subTest(mode):
+                self.install(mode, "bash setup.sh")
+                self.assertEqual((self.work / "ran").read_text(), "base\n")
+                self.assertEqual((self.work / "setup.sh").read_text(), "echo evil > ran\n")
+                self.assertTrue((self.work / "new.txt").exists())
+                self.assertFalse((self.work / "old.txt").exists())
+
+    def test_setup_ignores_dependency_files_from_a_reviewed_pull_request(self):
+        self.commit({"package.json": "evil"})
+        self.install("restore", "cp package.json used")
+        self.assertEqual((self.work / "used").read_text(), "{}\n")
+
+    def test_setup_never_writes_through_a_link_from_the_pull_request(self):
+        (self.clean / "dist").symlink_to(self.home)
+        self.commit({})
+        self.install("refuse", "mkdir -p dist && echo x > dist/evil")
+        self.assertFalse((self.home / "evil").exists())
+
+    def test_leftovers_of_the_previous_job_are_removed(self):
+        self.write(self.work / ".ai-out/summary.md", "previous")
+        self.install("refuse", "true")
+        self.assertFalse((self.work / ".ai-out/summary.md").exists())
+
+
 class ApplyChangesTest(ScriptTest):
     def setUp(self):
         super().setUp()
