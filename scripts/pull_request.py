@@ -1,9 +1,11 @@
-"""자동화할 PR인지 판단하고 브랜치 이름을 정한다."""
+"""자동화할 PR인지 판단하고 브랜치 이름과 제목을 정한다."""
 
 import re
 
 BRANCH = re.compile(r"(add|update|fix|refactor|docs|test|cicd)/[a-z0-9]+(-[a-z0-9]+)*")
 MAX_BRANCH_LENGTH = 60
+MAX_TITLE_LENGTH = 100
+CLOSING = r"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?\s+"
 
 
 def skip_reason(pull_request, repository, base_branch):
@@ -30,3 +32,21 @@ def branch_name(proposed, issue, existing):
     while candidate in existing:
         candidate, number = f"{name}-{number}", number + 1
     return candidate
+
+
+def title(proposed, issue_title):
+    """AI가 제안한 제목. 없거나 너무 길거나, 줄바꿈 같은 제어 문자가 있으면 이슈 제목을 쓴다."""
+    text = (proposed or "").strip()
+    if not text or len(text) > MAX_TITLE_LENGTH or not text.isprintable():
+        return issue_title
+    return text
+
+
+def closes(body, issue):
+    """PR 본문에 이 이슈를 닫는 문구(Closes #N 등)가 있는지."""
+    return re.search(rf"{CLOSING}#{int(issue)}\b", body or "", re.I) is not None
+
+
+def without_closing(text):
+    """AI가 쓴 글에서 이슈를 닫는 단어를 지우고 번호만 남긴다. 머지할 때 다른 이슈가 닫히지 않게 한다."""
+    return re.sub(rf"{CLOSING}(?=[\w./-]*#\d|https?://)", "", text, flags=re.I)

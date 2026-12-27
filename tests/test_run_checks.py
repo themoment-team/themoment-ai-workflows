@@ -21,6 +21,11 @@ class RunChecksTest(ScriptTest):
         self.assertEqual(self.run_checks("touch ran").returncode, 3)
         self.assertFalse((self.work / "ran").exists())
 
+    def test_failure_with_code_3_is_not_unsupported(self):
+        # 격리 확인(true)은 통과하고 검사는 3으로 끝나는 가짜 bwrap
+        self.write(self.dir / "bin/uname", "#!/bin/sh\necho Linux\n").chmod(0o755)
+        self.write(self.dir / "bin/bwrap", '#!/bin/sh\ncase "$*" in *" / / true") exit 0 ;; esac\nexit 3\n').chmod(0o755)
+        self.assertEqual(self.run_checks("x", env={"PATH": f"{self.dir}/bin:{os.environ['PATH']}"}).returncode, 1)
 
     @unittest.skipUnless(sys.platform == "linux", "Linux PC의 동작")
     def test_not_supported_without_bubblewrap(self):

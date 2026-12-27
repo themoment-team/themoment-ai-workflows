@@ -49,5 +49,6 @@ done <<<"$repo_env"
 while IFS= read -r command; do
   [ -n "$command" ] || continue
   echo "+ $command"
-  "${sandbox[@]}" bash -c "$command" </dev/null
+  # 검사가 3으로 실패해도 "지원하지 않음"으로 읽히지 않게 한다
+  "${sandbox[@]}" bash -c "$command" </dev/null || exit 1
 done <<<"$checks"

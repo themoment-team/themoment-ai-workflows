@@ -1,0 +1,22 @@
+# 하네스가 덮어쓰는 파일이다. 레포별 설정은 .github/ai-workflows.json에 둔다.
+name: ai
+
+on:
+  issues:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  implement:
+    if: github.event.label.name == 'ai-ready'
+    concurrency:
+      group: implement-issue-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    uses: themoment-team/themoment-ai-workflows/.github/workflows/implement.yml@main
+    with:
+      issue: ${{ github.event.issue.number }}

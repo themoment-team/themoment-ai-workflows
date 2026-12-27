@@ -73,6 +73,21 @@ class PullRequestTest(unittest.TestCase):
                 self.assertEqual(pull_request.branch_name(bad, 7, set()), "add/issue-7")
         self.assertEqual(pull_request.branch_name("fix/a", 7, {"fix/a", "fix/a-2"}), "fix/a-3")
 
+    def test_titles(self):
+        self.assertEqual(pull_request.title("fix(auth): $(id) `x`\n", "이슈"), "fix(auth): $(id) `x`")
+        self.assertEqual(pull_request.title("가" * 100, "이슈"), "가" * 100)
+        for bad in (None, "", " \n", "a\nb", "a\rb", "a\u2028b", "a\x00b", "가" * 101):
+            with self.subTest(bad):
+                self.assertEqual(pull_request.title(bad, "이슈"), "이슈")
+
+    def test_closing_words(self):
+        for body in ("요약\n\nCloses #7", "fixes: #7.", "Resolved #7"):
+            with self.subTest(body):
+                self.assertTrue(pull_request.closes(body, 7))
+        for body in (None, "", "Closes #70", "#7 참고", "Closes #17"):
+            with self.subTest(body):
+                self.assertFalse(pull_request.closes(body, 7))
+
 
 class ReviewCommentsTest(unittest.TestCase):
     def comment(self, number, author, body="지적", reply_to=None, kind="User"):
