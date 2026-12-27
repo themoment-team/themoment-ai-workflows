@@ -16,19 +16,14 @@ import gh
 import review_chain
 import review_comments
 import review_post
-from publish_result import apply_changes, commit, hand_over, has_changes, read_output, refuse_secrets, run_git
+from publish_result import (apply_changes, commit, hand_over, has_changes, read_output, refuse_secrets, run_git,
+                            write_output)
 
 TITLE = "fix(global): 리뷰 의견 반영"
-DECLINED_PREFIX = "반영 안 함"
 UNANSWERED = "사람이 확인해야 합니다. AI가 이 코멘트에 답하지 않았습니다."
 UNCHANGED = "사람이 확인해야 합니다. AI는 반영했다고 답했지만 바뀐 코드가 없습니다."
 
 REPOSITORY = os.environ["GITHUB_REPOSITORY"]
-
-
-def write_output(name, value):
-    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        output.write(f"{name}={value}\n")
 
 
 def stop_for_human(question, next_step):
@@ -37,8 +32,7 @@ def stop_for_human(question, next_step):
     if not text.startswith("**결정 필요:**"):
         text = f"**결정 필요:** {text}"
     mark = review_chain.finished_mark(os.environ["JOB"])
-    hand_over(REPOSITORY, int(os.environ["PR"]), f"{mark}{text}\n\n@{os.environ['OWNER']} {next_step}")
-    write_output("handed_over", "true")
+    hand_over(REPOSITORY, int(os.environ["PR"]), f"{text}\n\n@{os.environ['OWNER']} {next_step}", mark)
 
 
 def file_list(names):
@@ -59,7 +53,7 @@ def build_replies(asked, written, sha):
         text = written.get(finding["id"], "").strip()
         if text.startswith(review_comments.APPLIED_PREFIX):
             text = f"{review_post.harmless(text)}\n\n커밋: {sha}" if sha else UNCHANGED
-        elif text.startswith(DECLINED_PREFIX):
+        elif text.startswith(review_comments.DECLINED_PREFIX):
             text = review_post.harmless(text)
         else:
             text = UNANSWERED

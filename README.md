@@ -12,12 +12,13 @@
 | `team-guide.md` | runner의 AI가 모든 작업에서 따르는 팀 공통 지침 |
 | `runner/` | 팀원 PC의 runner에 설치하는 파일 |
 | `scripts/` | 워크플로우가 쓰는 스크립트. 셸은 파일 이동과 AI 실행, Python은 판단 로직 |
-| `config/` | Claude Code sandbox 설정 |
+| `config/` | Claude Code sandbox 설정, Discord 사용자 ID, 위험도 규칙 |
 | `prompts/` | AI에게 주는 작업 지시 |
 | `.github/workflows/implement.yml` | `ai-ready` 이슈를 구현하고 PR을 여는 reusable workflow |
 | `.github/workflows/start-review.yml`, `review.yml` | 팀원 AI 리뷰를 순서대로 이어 가는 reusable workflow |
 | `.github/workflows/resolve.yml`, `request-fix.yml` | 리뷰 의견을 작성자 PC에서 한 번에 반영하는 reusable workflow |
 | `.github/workflows/watchdog.yml` | 멈춘 리뷰 순서를 이어 주고 오래 기다리는 반영을 알리는 reusable workflow |
+| `.github/workflows/summarize.yml` | 머지된 `ai-generated` PR의 처리 결과를 요약하는 reusable workflow |
 | `templates/` | 서비스 레포에 두는 파일. `ai.yml`은 서비스 레포의 `.github/workflows/ai.yml`이 된다 |
 | `examples/` | 서비스 레포 설정 예시 |
 | `docs/` | [sandbox에서 되는 검사와 안 되는 검사](docs/sandbox-limits.md) |
@@ -50,6 +51,19 @@
 리뷰 봇, 쓰기 권한이 있는 사람, `AI_REVIEWERS`의 사람이 단 인라인 코멘트 중 답글이 없는 것만 반영합니다.
 보호 경로나 의존성을 바꾸는 PR과 사람이 정해야 하는 일은 이유를 적고 `needs-human`으로 넘깁니다. AI의 질문에는 PR 본문에 답을 적고 `/fix`를 답니다.
 작성자 PC가 30분 넘게 응답하지 않으면 PR에 한 번 알리고 계속 기다립니다.
+
+### 위험도 참고
+
+3번의 코멘트에는 DB 스키마, 인증, 공개 API, 배포, 의존성처럼 눈여겨볼 변경이 함께 적힙니다. 400줄이 넘는 변경과 반영하지 않은 `[security]` 지적도 알려 줍니다.
+정해진 규칙으로 찾은 참고 정보이고 머지를 막거나 허용하지 않습니다. 신호가 없어도 안전하다는 뜻은 아닙니다. 경로 규칙은 `config/risk.json`에 있습니다.
+
+## 처리 요약 보기
+
+`ai-generated` PR이 머지되면 리뷰한 사람과 건너뛴 사람, 지적과 처리 수, 사람에게 넘긴 횟수, 이슈에 `ai-ready`를 처음 붙인 때부터 머지까지 걸린 시간이 PR에 코멘트로 남습니다.
+
+- `반영함`이나 `반영 안 함`으로 시작하는 마지막 답글로 셉니다. 둘 다 없으면 `답 없음`입니다. 외부인의 코멘트와 답글은 세지 않습니다.
+- 사람에게 넘긴 횟수는 이슈와 PR에 남긴 질문, 반영 뒤의 CI 실패를 더한 것입니다.
+- 코멘트의 첫 줄 `<!-- ai-summary:{...} -->`에 같은 값이 JSON으로 들어 있습니다. 누구나 같은 주석을 쓸 수 있으므로, 읽을 때는 `github-actions[bot]`이 쓴 코멘트의 첫 줄만 믿어야 합니다.
 
 ## PC에서 실행되는 작업 제한
 
@@ -93,6 +107,31 @@ AI가 이슈나 리뷰 글에 속더라도 PC의 로그인 정보가 새지 않�
 | `isolated_checks` | AI의 sandbox에서 돌지 않아 `run-checks.sh`가 돌릴 검사 명령. `/usr`에 설치된 도구와 `JAVA_HOME`만 쓸 수 있다 |
 | `env` | 검사에 필요한 환경 변수. 공개되는 파일이라 자리 표시용 값만 쓴다 |
 | `toolchains` | `node`, `java`, `python` 중 필요한 것 |
+
+## Discord 알림
+
+사람이 움직여야 할 때만 `scripts/notify_discord.py`가 Discord 채널에 알립니다. 리뷰 시작이나 정상 완료는 알리지 않습니다.
+
+```bash
+python3 scripts/notify_discord.py <종류> <GitHub 링크> [받을 사람의 GitHub 아이디...]
+```
+
+| 종류 | 언제 | 받을 사람 |
+|---|---|---|
+| `needs-human` | AI가 이슈나 PR을 사람에게 넘김. 남긴 글을 stdin으로 받아 첫 줄을 전달한다 | 담당자(PR은 작성자) |
+| `merge-approval` | 반영이 끝나 확인을 부탁함 | PR에서 멘션한 사람 |
+| `no-response` | 반영 작업이 PC를 30분 넘게 기다림. 작업마다 한 번 | 작성자 |
+| `reviewer-skipped` | 리뷰어를 건너뜀 | 건너뛴 리뷰어 |
+| `job-failed` | 구현이나 반영 작업 실패, 반영 뒤의 CI 실패 | 담당자(PR은 작성자) |
+| `dev-check-failed` | dev 검증 실패. 아직 보내는 곳이 없다 | |
+
+웹훅 주소는 비밀값이므로 secret `DISCORD_WEBHOOK_URL`에 넣고 환경 변수로만 넘깁니다. 팀원 PC의 job에는 넘기지 않고, PC가 사람에게 넘긴 일도 GitHub 기본 runner가 알립니다. 주소가 없거나 전송에 실패하면 경고만 남기고 작업은 계속됩니다.
+
+멘션을 받으려면 `config/discord-ids.json`에 GitHub 아이디와 Discord 사용자 ID를 문자열로 적습니다. 없는 사람은 GitHub 아이디가 글자로 나옵니다. 공개 레포이므로 본인이 동의한 ID만 넣습니다.
+
+```json
+{ "github-login": "123456789012345678" }
+```
 
 ## 검사
 

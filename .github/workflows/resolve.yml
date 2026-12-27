@@ -20,6 +20,10 @@ on:
         description: 리뷰 봇의 GitHub 아이디
         type: string
         default: ""
+    secrets:
+      DISCORD_WEBHOOK_URL:
+        description: 없으면 Discord로 알리지 않는다. 팀원 PC의 job에는 넘기지 않는다
+        required: false
 
 permissions: {}
 
@@ -192,6 +196,36 @@ jobs:
           BRANCH: ${{ steps.target.outputs.ref }}
         run: python3 .ai-workflows/scripts/publish_resolve.py apply work clean comments.json
 
+  notify:
+    name: Notify
+    needs: [check, resolve]
+    if: needs.resolve.outputs.handed_over == 'true'
+    # 알리지 못해도 실행 결과는 바뀌지 않는다
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: themoment-team/themoment-ai-workflows
+          ref: ${{ job.workflow_sha || 'workflow-sha-missing' }}
+          path: .ai-workflows
+          persist-credentials: false
+      - name: PR에 남긴 질문을 Discord로 알리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          PR: ${{ inputs.pr }}
+          OWNER: ${{ needs.check.outputs.owner }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/pull/${{ inputs.pr }}
+        run: |
+          python3 .ai-workflows/scripts/read_question.py "$PR" |
+            python3 .ai-workflows/scripts/notify_discord.py needs-human "$URL" "$OWNER"
+
   finish:
     name: Wait for CI
     needs: [check, resolve]
@@ -218,6 +252,7 @@ jobs:
       - name: CI를 기다린 뒤 리뷰어나 작성자에게 넘기기
         env:
           GH_TOKEN: ${{ github.token }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           PR: ${{ inputs.pr }}
           JOB: ${{ inputs.job }}
           AI_REVIEWERS: ${{ inputs.reviewers }}
@@ -247,6 +282,7 @@ jobs:
       - name: PR에 실패 알리기
         env:
           GH_TOKEN: ${{ github.token }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           PR: ${{ inputs.pr }}
           JOB: ${{ inputs.job }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

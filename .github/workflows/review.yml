@@ -20,6 +20,10 @@ on:
         description: 리뷰 봇의 GitHub 아이디
         type: string
         default: ""
+    secrets:
+      DISCORD_WEBHOOK_URL:
+        description: 없으면 Discord로 알리지 않는다. 팀원 PC의 job에는 넘기지 않는다
+        required: false
 
 permissions: {}
 
@@ -147,6 +151,7 @@ jobs:
       - name: 실패했으면 건너뛰었다고 표시하고 다음 리뷰어 부르기
         env:
           GH_TOKEN: ${{ github.token }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           PR: ${{ inputs.pr }}
           REVIEWER: ${{ inputs.reviewer }}
           AI_REVIEWERS: ${{ inputs.reviewers }}

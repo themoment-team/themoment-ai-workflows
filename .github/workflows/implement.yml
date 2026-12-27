@@ -8,6 +8,10 @@ on:
         description: 구현할 이슈 번호
         type: number
         required: true
+    secrets:
+      DISCORD_WEBHOOK_URL:
+        description: 없으면 Discord로 알리지 않는다. 팀원 PC의 job에는 넘기지 않는다
+        required: false
 
 permissions: {}
 
@@ -48,6 +52,8 @@ jobs:
       contents: read
       issues: write
       pull-requests: write
+    outputs:
+      handed_over: ${{ steps.publish.outputs.handed_over }}
     env:
       CONFIG: config/.github/ai-workflows.json
       ISSUE: ${{ inputs.issue }}
@@ -121,12 +127,42 @@ jobs:
           exit "$code"
 
       - name: PR을 열거나 사람에게 넘기기
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
           GIT_EMAIL: ${{ steps.login.outputs.email }}
           BASE_BRANCH: ${{ steps.config.outputs.base_branch }}
           CHECKS: ${{ steps.checks.outputs.result || steps.checks.outcome }}
         run: python3 .ai-workflows/scripts/publish_result.py work clean
+
+  notify:
+    name: Notify
+    needs: [check, implement]
+    if: needs.implement.outputs.handed_over == 'true'
+    # 알리지 못해도 실행 결과는 바뀌지 않는다
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: themoment-team/themoment-ai-workflows
+          ref: ${{ job.workflow_sha || 'workflow-sha-missing' }}
+          path: .ai-workflows
+          persist-credentials: false
+      - name: 이슈에 남긴 질문을 Discord로 알리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          ISSUE: ${{ inputs.issue }}
+          OWNER: ${{ needs.check.outputs.owner }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/issues/${{ inputs.issue }}
+        run: |
+          python3 .ai-workflows/scripts/read_question.py "$ISSUE" |
+            python3 .ai-workflows/scripts/notify_discord.py needs-human "$URL" "$OWNER"
 
   report-failure:
     name: Report failure
@@ -136,6 +172,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      contents: read
       issues: write
     steps:
       - name: 이슈에 실패 알리기
@@ -146,3 +183,15 @@ jobs:
         run: |
           gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" --silent \
             -f body="AI 작업이 실패했습니다. [실행 기록]($RUN_URL)을 확인한 뒤 \`ai-ready\` 라벨을 뗐다가 다시 붙여 주세요."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: themoment-team/themoment-ai-workflows
+          ref: ${{ job.workflow_sha || 'workflow-sha-missing' }}
+          path: .ai-workflows
+          persist-credentials: false
+      - name: Discord로 실패 알리기
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          OWNER: ${{ needs.check.outputs.owner }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 .ai-workflows/scripts/notify_discord.py job-failed "$RUN_URL" "$OWNER"

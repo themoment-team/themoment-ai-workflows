@@ -16,13 +16,22 @@ import gh
 import review_comments
 
 
-def read_findings(repository, number):
-    """AI에게 줘도 되는 인라인 코멘트: 리뷰 봇, 쓰기 권한이 있는 사람, AI_REVIEWERS의 사람이 단 것."""
-    comments = gh.api_list(f"repos/{repository}/pulls/{number}/comments?")
+def trusted_logins(repository, comments):
+    """글을 믿어도 되는 작성자: 리뷰 봇, 쓰기 권한이 있는 사람, AI_REVIEWERS의 사람."""
     reviewers = {login.strip().lower() for login in os.environ["AI_REVIEWERS"].split(",")}
     trusted = review_comments.trusted_authors(comments, os.environ["REVIEW_BOT_LOGIN"], partial(gh.permission, repository))
-    trusted |= {c["user"]["login"] for c in comments if c.get("user") and c["user"]["login"].lower() in reviewers}
-    return review_comments.findings(comments, trusted)
+    return trusted | {c["user"]["login"] for c in comments if c.get("user") and c["user"]["login"].lower() in reviewers}
+
+
+def read_comments(repository, number):
+    """PR의 인라인 코멘트와 그중 믿어도 되는 작성자."""
+    comments = gh.api_list(f"repos/{repository}/pulls/{number}/comments?")
+    return comments, trusted_logins(repository, comments)
+
+
+def read_findings(repository, number):
+    """AI에게 줘도 되는 인라인 코멘트."""
+    return review_comments.findings(*read_comments(repository, number))
 
 
 def write_pull(inputs, pull):

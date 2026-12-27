@@ -1,0 +1,27 @@
+[
+  {
+    "name": "DB 마이그레이션·스키마",
+    "pattern": "(^|/)(migrations?|flyway|liquibase|alembic)/|(^|/)db/changelog/|(^|/)schema\\.prisma$|\\.sql$|(^|/)entity/([^/]+/)*[^/]+\\.(kt|java)$|Entity\\.(kt|java)$",
+    "description": "기존 데이터와 맞는지, 되돌릴 수 있는지 확인하세요."
+  },
+  {
+    "name": "인증·권한·개인정보",
+    "pattern": "(^|/)(auth|security|permissions?|privacy|sign-?in|login)/|(^|/)(middleware|proxy)\\.[jt]s$|(^|/)[^/]*(Auth(?!or(?!i[zt]))|Security|Jwt|JWT|Permission|Password|Credential|AccessToken|RefreshToken|Privacy|PersonalInfo)[^/]*\\.(kt|java|py|[jt]sx?)$|(^|/)([^/]*[-_.])?(auth|jwt|permissions?|password|credentials?|privacy)([-_.A-Z][^/]*)?\\.(kt|java|py|[jt]sx?)$",
+    "description": "로그인, 권한 확인, 개인정보 노출이 의도한 대로인지 확인하세요."
+  },
+  {
+    "name": "공개 API",
+    "pattern": "Controller\\.(kt|java)$|(^|/)app/([^/]+/)*route\\.[jt]s$|(^|/)pages/api/|(^|/)(routers?|routes)/([^/]+/)*[^/]+\\.py$|(^|/)(routers?|routes)\\.py$|(^|/)(openapi|swagger)[^/]*\\.(ya?ml|json)$",
+    "description": "이 API를 쓰는 쪽이 깨지지 않는지 확인하세요."
+  },
+  {
+    "name": "CI·배포·인프라",
+    "pattern": "^\\.github/(workflows|actions)/|^\\.github/ai-workflows\\.json$|(^|/)(Dockerfile[^/]*|[^/]+\\.Dockerfile|(docker-)?compose[^/]*\\.ya?ml|Jenkinsfile|nginx[^/]*\\.conf|vercel\\.json|appspec\\.ya?ml|buildspec\\.ya?ml)$|\\.tf(vars)?$|^(infra|deploy|k8s|helm|terraform)/",
+    "description": "배포와 실행 환경에 주는 영향을 확인하세요."
+  },
+  {
+    "name": "의존성",
+    "pattern": "(^|/)(package\\.json|pnpm-lock\\.yaml|pnpm-workspace\\.yaml|package-lock\\.json|npm-shrinkwrap\\.json|yarn\\.lock|bun\\.lockb?|(build|settings)\\.gradle(\\.kts)?|gradle\\.lockfile|gradle/[^/]+\\.toml|gradle/wrapper/[^/]+|pom\\.xml|pyproject\\.toml|setup\\.(py|cfg)|requirements[^/]*\\.(txt|in)|uv\\.lock|poetry\\.lock|Pipfile(\\.lock)?)$|(^|/)buildSrc/",
+    "description": "추가하거나 바꾼 패키지의 출처와 버전을 확인하세요."
+  }
+]

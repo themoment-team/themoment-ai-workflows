@@ -4,6 +4,7 @@
 """
 
 APPLIED_PREFIX = "반영함"
+DECLINED_PREFIX = "반영 안 함"
 WRITE_PERMISSIONS = {"admin", "maintain", "write"}
 
 
@@ -19,12 +20,7 @@ def findings(comments, trusted):
 
     답글은 지적이 아니라 상태로만 쓴다. 외부인의 답글로 상태가 바뀌지 않게 답글도 작성자를 확인한다.
     """
-    # 답글은 github-actions가 단다
-    repliers = trusted | {"github-actions[bot]"}
-    replies = {}
-    for comment in comments:
-        if comment.get("in_reply_to_id") and _login(comment) in repliers:
-            replies[comment["in_reply_to_id"]] = comment["body"]
+    replies = {reply["in_reply_to_id"]: reply["body"] for reply in _replies(comments, trusted)}
     return [
         {
             "id": comment["id"],
@@ -39,6 +35,16 @@ def findings(comments, trusted):
     ]
 
 
+def outcomes(comments, trusted):
+    """지적 번호마다 applied, declined, unanswered. 처리 결과로 시작하는 마지막 답글로 정하고, 그 밖의 답글은 세지 않는다."""
+    result = {found["id"]: "unanswered" for found in findings(comments, trusted)}
+    for reply in _replies(comments, trusted):
+        for prefix, outcome in ((APPLIED_PREFIX, "applied"), (DECLINED_PREFIX, "declined")):
+            if reply["in_reply_to_id"] in result and reply["body"].startswith(prefix):
+                result[reply["in_reply_to_id"]] = outcome
+    return result
+
+
 def valid_replies(replies, asked):
     """AI가 쓴 답글 중 실제로 물어본 코멘트에 대한 것만, 코멘트마다 하나씩 남긴다."""
     ids = {finding["id"] for finding in asked}
@@ -50,6 +56,12 @@ def valid_replies(replies, asked):
         if isinstance(key, int) and key in ids and isinstance(text, str) and text.strip():
             result.setdefault(key, text)
     return result
+
+
+def _replies(comments, trusted):
+    # 답글은 github-actions가 단다
+    repliers = trusted | {"github-actions[bot]"}
+    return [c for c in comments if c.get("in_reply_to_id") and _login(c) in repliers]
 
 
 def _login(comment):

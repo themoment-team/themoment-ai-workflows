@@ -40,4 +40,4 @@ gh api -X DELETE "orgs/themoment-team/actions/runner-groups/$GROUP/repositories/
 ## 남은 설정
 
 - 변수 `AI_REVIEWERS`: 팀원 AI 리뷰 순서(쉼표로 구분). 자동화를 쓰는 레포마다 추가한다.
-- Discord 웹훅 시크릿: 알림 채널을 정한 뒤 추가한다.
+- secret `DISCORD_WEBHOOK_URL`(Discord 웹훅): 알림 채널을 정한 뒤 추가한다.

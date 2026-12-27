@@ -188,7 +188,8 @@ class PublishTest(GhTest):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assert_nothing_pushed()
         [comment, label] = self.calls("POST")
-        self.assertTrue(comment["body"]["body"].startswith("**결정 필요:**"))
+        self.assertTrue(comment["body"]["body"].startswith("<!-- ai-needs-human -->\n**결정 필요:**"))
+        self.assertEqual(self.output.read_text(), "handed_over=true\n")
         self.assertIn(text, comment["body"]["body"])
         self.assertEqual(label["body"], {"labels": ["needs-human"]})
         self.assertEqual([call["call"] for call in self.calls("DELETE")], [f"DELETE {REPO}/issues/7/labels/ai-ready"])
@@ -301,17 +302,25 @@ class WorkflowFileTest(unittest.TestCase):
     ROOT = SCRIPTS.parent
     # 이 레포의 코드를 내려받는 횟수와 토큰을 쓰는 step
     WORKFLOWS = {
-        "implement.yml": (2, {"담당자, 권한, 중복 PR 확인", "이슈의 제목과 본문, 검사 목록 넣기", "PR을 열거나 사람에게 넘기기",
-                              "이슈에 실패 알리기"}),
+        "implement.yml": (4, {"담당자, 권한, 중복 PR 확인", "이슈의 제목과 본문, 검사 목록 넣기", "PR을 열거나 사람에게 넘기기",
+                              "이슈에 남긴 질문을 Discord로 알리기", "이슈에 실패 알리기"}),
         "start-review.yml": (1, {"대상 PR이면 라벨을 붙이고 첫 리뷰어 부르기"}),
         "review.yml": (3, {"대상 PR과 리뷰어의 차례 확인", "대상 PR과 차례를 다시 확인하고 커밋 정하기",
                            "PR 내용, diff, 이미 나온 지적 넣기", "실패했으면 건너뛰었다고 표시하고 다음 리뷰어 부르기"}),
         "request-fix.yml": (1, {"작성자의 /fix인지 확인하고 반영 작업 부르기"}),
-        "resolve.yml": (4, {"대상 PR, 작성자의 권한, 반영할 것이 있는지 확인", "대상 PR을 다시 확인하고 커밋 정하기",
+        "resolve.yml": (5, {"대상 PR, 작성자의 권한, 반영할 것이 있는지 확인", "대상 PR을 다시 확인하고 커밋 정하기",
                             "AI가 다룰 수 없는 PR을 사람에게 넘기기", "PR 내용, 리뷰 코멘트, CI 실패, 검사 목록 넣기",
                             "push하고 답글을 달거나 사람에게 넘기기", "CI를 기다린 뒤 리뷰어나 작성자에게 넘기기",
-                            "PR에 실패 알리기"}),
+                            "PR에 남긴 질문을 Discord로 알리기", "PR에 실패 알리기"}),
         "watchdog.yml": (1, {"멈춘 리뷰어를 건너뛰고 봇이 리뷰하지 않은 PR 시작하기"}),
+        "summarize.yml": (1, {"머지된 PR의 처리 결과를 코멘트로 요약하기"}),
+    }
+    # Discord 웹훅을 쓰는 step
+    WEBHOOK_STEPS = {
+        "implement.yml": {"이슈에 남긴 질문을 Discord로 알리기", "Discord로 실패 알리기"},
+        "review.yml": {"실패했으면 건너뛰었다고 표시하고 다음 리뷰어 부르기"},
+        "resolve.yml": {"PR에 남긴 질문을 Discord로 알리기", "CI를 기다린 뒤 리뷰어나 작성자에게 넘기기", "PR에 실패 알리기"},
+        "watchdog.yml": {"멈춘 리뷰어를 건너뛰고 봇이 리뷰하지 않은 PR 시작하기"},
     }
 
     def workflow(self, name):
@@ -342,6 +351,40 @@ class WorkflowFileTest(unittest.TestCase):
                 steps = re.split(r"\n      - ", self.workflow(name))
                 with_token = {step.split("\n")[0] for step in steps if "github.token" in step}
                 self.assertEqual(with_token, {f"name: {step}" for step in expected})
+
+    def jobs(self, text):
+        """(jobs: 앞부분, {job 이름: 내용})"""
+        head, body = text.split("\njobs:\n")
+        return head, dict(re.findall(r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", body, re.M | re.S))
+
+    def test_webhook_only_in_steps_that_need_it_and_never_on_a_pc(self):
+        pc_jobs = 0
+        for name in self.WORKFLOWS:
+            with self.subTest(name):
+                head, jobs = self.jobs(self.workflow(name))
+                self.assertNotIn("secrets.", head)
+                found = set()
+                for job in jobs.values():
+                    if "self-hosted" in job:
+                        pc_jobs += 1
+                        self.assertNotIn("DISCORD_WEBHOOK_URL", job)
+                        self.assertNotIn("secrets", job)
+                    # job 전체의 env에 두면 모든 step에 넘어간다
+                    before, *steps = re.split(r"\n      - ", job)
+                    self.assertNotIn("secrets", before)
+                    found |= {step.split("\n")[0] for step in steps if "secrets" in step}
+                self.assertEqual(found, {f"name: {step}" for step in self.WEBHOOK_STEPS.get(name, ())})
+        self.assertEqual(pc_jobs, 3)
+
+    def test_template_passes_only_the_webhook_and_only_where_it_is_used(self):
+        text = (self.ROOT / "templates/ai.yml").read_text()
+        head, jobs = self.jobs(text)
+        self.assertNotIn("secrets", head)
+        passed = "    secrets:\n      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}\n"
+        for name, job in jobs.items():
+            with self.subTest(name):
+                self.assertEqual(passed in job, f"{name}.yml" in self.WEBHOOK_STEPS)
+                self.assertNotIn("secrets", job.replace(passed, ""))
 
     def test_only_pinned_checkout_is_used(self):
         for name in self.WORKFLOWS:
