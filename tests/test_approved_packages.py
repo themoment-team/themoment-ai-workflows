@@ -271,6 +271,20 @@ class InstallTest(InstallerTest):
         self.assert_refused("하위 패키지")
         self.assertEqual(self.installs(), [])
 
+    def test_unreadable_manifest_needs_a_person(self):
+        broken = {"JSON이 아님": {**NODE_FILES, "apps/web/package.json": "// 주석\n{}"},
+                  "객체가 아님": {**NODE_FILES, "apps/web/package.json": "[]"},
+                  "manifest 없음": {"uv.lock": "x"}}
+        for name, files in broken.items():
+            with self.subTest(name):
+                self.git("checkout", "-q", "--orphan", "case")
+                self.git("rm", "-rqf", "--ignore-unmatch", ".")
+                self.prepare(files, decided(ZOD))
+                self.output.write_text("")
+                self.assert_refused("읽을 수 없")
+                self.git("branch", "-qM", "old")
+        self.assertEqual(self.installs(), [])
+
     def test_failed_install_needs_a_person(self):
         self.prepare(NODE_FILES, decided(ZOD))
         self.mode("fail")
@@ -323,7 +337,9 @@ class InstallTest(InstallerTest):
         self.prepare(NODE_FILES, decided("- 라이브러리 추가: react@19.0.0"))
         self.mode("same")
         self.install()
-        self.assertIn("result=ready\n", self.output.read_text())
+        # 바뀐 것이 없으면 PR과 AI에게 설치했다고 알리지 않는다
+        self.assertEqual(self.output.read_text(), "result=ready\n")
+        self.assertFalse((self.work / ".ai-in/approved-packages.txt").exists())
         self.assert_clean_untouched()
 
 

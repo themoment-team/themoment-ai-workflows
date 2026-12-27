@@ -114,10 +114,14 @@ def find_tool(clean):
 
 def declared(tool, manifest, name):
     """manifest가 직접 쓰는 라이브러리인지."""
-    text = manifest.read_text(encoding="utf-8")
-    if tool.manifest == "package.json":
-        kinds = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
-        return any(name in json.loads(text).get(kind, {}) for kind in kinds)
+    try:
+        text = manifest.read_text(encoding="utf-8")
+        if tool.manifest == "package.json":
+            kinds = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
+            return any(name in json.loads(text).get(kind, {}) for kind in kinds)
+    except (OSError, ValueError, AttributeError, TypeError):
+        raise Refused(f"`{tool.manifest}` 중에 읽을 수 없는 파일이 있어 라이브러리를 자동으로 추가하지 않습니다. "
+                      "직접 추가해 주시겠어요?") from None
     # Python 3.9에는 TOML 파서가 없다. PyPI는 -, _, .을 구분하지 않는다
     pattern = "[-_.]+".join(re.split("[-_.]+", name))
     return re.search(rf"[\"']{pattern}\s*[\"'\[<>=!~;@]", text, re.I) is not None
@@ -181,7 +185,7 @@ def add(packages, work, clean):
         publish_result.commit(clean, TITLE, "\n".join(f"- {item}" for item in listed))
         # AI의 git diff에 설치가 자기 변경으로 보이지 않게 한다
         run_git(work, "-c", "user.name=base", "-c", "user.email=base@local", "commit", "-q", "-m", "approved packages")
-    return listed
+    return listed if changed else []
 
 
 def install(work, clean, reason):
