@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+from urllib.parse import quote
 
 
 def login_env():
@@ -19,15 +20,30 @@ def api(path, method="GET", body=None, env=None):
     return json.loads(result.stdout) if result.stdout.strip() else None
 
 
-def api_list(path):
-    """목록의 모든 페이지. path에는 ?가 이미 있어야 한다."""
+def text(path):
+    """JSON이 아닌 응답(작업 로그 등)."""
+    command = ["gh", "api", "-X", "GET", path]
+    return subprocess.run(command, stdout=subprocess.PIPE, encoding="utf-8", errors="replace", check=True).stdout
+
+
+def api_list(path, key=None):
+    """목록의 모든 페이지. path에는 ?가 이미 있어야 한다. 응답이 객체면 key가 목록의 이름이다."""
     items, page = [], 1
     while True:
         found = api(f"{path}&per_page=100&page={page}")
+        found = found[key] if key else found
         items += found
         if len(found) < 100:
             return items
         page += 1
+
+
+def permission(repository, login):
+    """로그인 이름의 레포 권한. 조회에 실패하면 None."""
+    try:
+        return api(f"repos/{repository}/collaborators/{quote(login, safe='')}/permission")["permission"]
+    except (subprocess.CalledProcessError, ValueError, KeyError, TypeError):
+        return None
 
 
 def comment(repository, issue, text):

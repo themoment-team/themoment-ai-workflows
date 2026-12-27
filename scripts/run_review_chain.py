@@ -3,7 +3,8 @@
 사용법: run_review_chain.py start                  체인을 시작하고 첫 리뷰어를 부른다
         run_review_chain.py check                  REVIEWER의 차례면 GITHUB_OUTPUT에 sha와 base를 쓴다. 아니면 쓰지 않는다
         run_review_chain.py next                   REVIEWER의 작업이 끝난 뒤 다음 리뷰어를 부른다
-        run_review_chain.py watchdog [현재 시각]    멈춘 리뷰어를 건너뛰고, 봇이 리뷰하지 않은 PR의 체인을 시작한다
+        run_review_chain.py watchdog [현재 시각]    멈춘 리뷰어를 건너뛰고, 봇이 리뷰하지 않은 PR의 체인을 시작한다.
+                                                   작성자 PC를 오래 기다리는 반영 작업은 PR에 알린다
 
 check는 리뷰어 PC에서도 한 번 더 돈다. 같은 리뷰어를 두 번 불러도 이미 끝난 차례는 여기서 걸러진다.
 """
@@ -25,6 +26,8 @@ REPOSITORY = os.environ["GITHUB_REPOSITORY"]
 TIME = "%Y-%m-%dT%H:%M:%SZ"
 # templates/ai.yml의 run-name과 같아야 한다
 RUN_NAME = re.compile(r"review #(\d+) ([A-Za-z0-9-]+)")
+# 리뷰어가 없어서 끝에 빈칸이 남을 수 있다
+RESOLVE_RUN_NAME = re.compile(r"(?:resolve|fix) #(\d+) ?")
 PC_WAIT = timedelta(minutes=30)
 BOT_WAIT = timedelta(minutes=20)
 MAX_AGE = timedelta(hours=24)
@@ -44,8 +47,16 @@ def skip_reason(pull, base):
     return pull_request.skip_reason(pull, REPOSITORY, base) or ("draft PR" if pull["draft"] else None)
 
 
+def is_generated(pull):
+    return any(label["name"] == "ai-generated" for label in pull["labels"])
+
+
 def get_events(pull):
     return gh.api_list(f"repos/{REPOSITORY}/issues/{pull['number']}/events?")
+
+
+def get_comments(pull):
+    return gh.api_list(f"repos/{REPOSITORY}/issues/{pull['number']}/comments?")
 
 
 def waiting_reviewers(pull, since):
@@ -53,8 +64,7 @@ def waiting_reviewers(pull, since):
     author = (pull["user"] or {}).get("login", "")
     return review_chain.pending(
         os.environ["AI_REVIEWERS"].split(","), author, since,
-        gh.api_list(f"repos/{REPOSITORY}/pulls/{pull['number']}/reviews?"),
-        gh.api_list(f"repos/{REPOSITORY}/issues/{pull['number']}/comments?"))
+        gh.api_list(f"repos/{REPOSITORY}/pulls/{pull['number']}/reviews?"), get_comments(pull))
 
 
 def dispatch(pull, **inputs):
@@ -66,6 +76,9 @@ def call_next(pull, waiting):
     """체인이 이어질지 끝날지는 여기에서만 정한다."""
     if not waiting:
         print(f"PR #{pull['number']}: 남은 리뷰어가 없어 체인이 끝났습니다.")
+        # 사람이 만든 PR은 작성자가 /fix를 적을 때만 반영한다
+        if is_generated(pull):
+            dispatch(pull, job="resolve")
         return
     dispatch(pull, job="review", reviewer=waiting[0])
     print(f"PR #{pull['number']}: {waiting[0]}의 리뷰를 불렀습니다.")
@@ -124,14 +137,16 @@ def next_reviewer(number, reviewer):
     finish_turn(pull, reviewer, f"[리뷰 작업]({os.environ['RUN_URL']})이 끝나지 못해" if failed else None)
 
 
-def skip_if_stuck(run, base, now):
-    found = RUN_NAME.fullmatch(run["display_title"])
-    if not found:
-        return
+def pc_is_late(run, now):
     jobs = gh.api(f"repos/{REPOSITORY}/actions/runs/{run['id']}/jobs?per_page=100")["jobs"]
     # 실행 중인 작업과 GitHub 기본 runner를 기다리는 작업은 건드리지 않는다
-    if not any(job["status"] == "queued" and "self-hosted" in job["labels"]
-               and now - parse_time(job["created_at"]) > PC_WAIT for job in jobs):
+    return any(job["status"] == "queued" and "self-hosted" in job["labels"]
+               and now - parse_time(job["created_at"]) > PC_WAIT for job in jobs)
+
+
+def skip_if_stuck(run, base, now):
+    found = RUN_NAME.fullmatch(run["display_title"])
+    if not found or not pc_is_late(run, now):
         return
     pull = get_pull(int(found.group(1)))
     # 취소를 마지막에 한다. 중간에 실패해도 작업이 남아 있어 다음 실행이 이어서 처리한다.
@@ -139,6 +154,19 @@ def skip_if_stuck(run, base, now):
     if not skip_reason(pull, base):
         finish_turn(pull, found.group(2), "PC(runner)가 30분 넘게 응답하지 않아")
     gh.api(f"repos/{REPOSITORY}/actions/runs/{run['id']}/cancel", "POST")
+
+
+def notify_if_resolve_waits(run, base, now):
+    """작성자 말고는 반영을 대신할 사람이 없으므로 취소하지 않고 작업마다 한 번만 알린다."""
+    found = RESOLVE_RUN_NAME.fullmatch(run["display_title"])
+    if not found or not pc_is_late(run, now):
+        return
+    pull = get_pull(int(found.group(1)))
+    mark = f"<!-- ai-resolve-waiting:{run['id']} -->"
+    if skip_reason(pull, base) or review_chain.marked(get_comments(pull), mark):
+        return
+    gh.comment(REPOSITORY, pull["number"], f"{mark}\n@{pull['user']['login']} PC(runner)가 30분 넘게 응답하지 않아 "
+                                           f"[리뷰 반영]({run['html_url']})이 기다리고 있습니다. runner를 켜면 이어서 진행합니다.")
 
 
 def start_if_bot_is_late(pull, base, now):
@@ -162,7 +190,7 @@ def watchdog(now):
                        f"?event=workflow_dispatch&status={status}&per_page=100")["workflow_runs"]
     pulls = gh.api_list(f"repos/{REPOSITORY}/pulls?state=open")
     failed = False
-    for step, items in ((skip_if_stuck, runs), (start_if_bot_is_late, pulls)):
+    for step, items in ((skip_if_stuck, runs), (notify_if_resolve_waits, runs), (start_if_bot_is_late, pulls)):
         for item in items:
             # 한 PR의 문제로 다른 PR이 멈추지 않게 한다
             try:

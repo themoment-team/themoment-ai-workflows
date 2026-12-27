@@ -43,7 +43,7 @@ class ChainTest(GhTest):
 
     def make_pull(self, number, **changes):
         return {"number": number, "state": "open", "draft": False, "user": {"login": "author"}, "created_at": STARTED,
-                "html_url": f"https://github.com/team/app/pull/{number}",
+                "html_url": f"https://github.com/team/app/pull/{number}", "labels": [],
                 "head": {"ref": "add/x", "sha": "abc123", "repo": {"full_name": "team/app"}},
                 "base": {"ref": "develop", "repo": {"default_branch": "main"}}, **changes}
 
@@ -205,6 +205,17 @@ class NextTest(ChainTest):
         self.assertIn("체인이 끝났습니다", self.ok("next", REVIEWER="b").stdout)
         self.assertEqual(self.calls("POST"), [])
 
+    def test_the_end_calls_resolve_only_for_generated_pull_requests(self):
+        for labels, expected in (([], []), (["bug"], []), (["bug", "ai-generated"], [{"job": "resolve", "pr": "7"}])):
+            with self.subTest(labels):
+                pull = {**self.pull, "labels": [{"name": name} for name in labels]}
+                self.set_pull(pull, events=[labeled()], reviews=[self.REVIEW_A])
+                self.ok("next", REVIEWER="b")
+                self.assertEqual(self.dispatched(), expected)
+                self.set_pull(pull, events=[labeled()])
+                self.ok("next")
+                self.assertEqual(self.dispatched(), [{"job": "review", "pr": "7", "reviewer": "b"}])
+
     def test_stops_when_the_pull_request_is_no_longer_a_target(self):
         self.set_pull({**self.pull, "state": "closed"}, events=[labeled()])
         self.ok("next", RESULT="failure")
@@ -279,6 +290,31 @@ class WatchdogTest(ChainTest):
         self.run_waiting("2026-12-28T11:00:00Z")
         self.ok("watchdog", NOW)
         self.assertEqual([call["call"] for call in self.calls("POST")], [self.CANCEL])
+
+    def test_waiting_resolve_is_reported_once_and_not_cancelled(self):
+        self.set_pull(self.pull, events=[labeled()])
+        for title in ("resolve #7 ", "resolve #7", "fix #7 "):
+            with self.subTest(title):
+                self.run_waiting("2026-12-28T11:29:59Z", title=title, labels=("self-hosted", "author"))
+                self.ok("watchdog", NOW)
+                [call] = self.calls("POST")
+                self.assertEqual(call["call"], f"POST {REPO}/issues/7/comments")
+                self.assertIn("@author", call["body"]["body"])
+        body = call["body"]["body"]
+        for login, count in (("github-actions[bot]", 0), ("stranger", 1)):
+            with self.subTest(login):
+                self.set_pull(self.pull, comments=[{"user": {"login": login}, "created_at": LATER, "body": body}])
+                self.ok("watchdog", NOW)
+                self.assertEqual(len(self.calls("POST")), count)
+
+    def test_resolve_is_not_reported_early_or_after_the_pull_request_closed(self):
+        self.run_waiting("2026-12-28T11:30:00Z", title="resolve #7 ")
+        self.ok("watchdog", NOW)
+        self.assertEqual(self.calls("POST"), [])
+        self.set_pull({**self.pull, "state": "closed"})
+        self.run_waiting("2026-12-28T11:00:00Z", title="resolve #7 ")
+        self.ok("watchdog", NOW)
+        self.assertEqual(self.calls("POST"), [])
 
     def started(self, created_at, *events, **changes):
         pull = self.make_pull(7, created_at=created_at, **changes)
@@ -404,17 +440,42 @@ class TemplateTest(unittest.TestCase):
         self.assertIn("run-name: \"${{ github.event_name == 'workflow_dispatch' && format('{0} #{1} {2}', "
                       "inputs.job, inputs.pr, inputs.reviewer)", self.TEXT)
         source = (SCRIPTS / "run_review_chain.py").read_text()
-        [pattern] = re.findall(r'RUN_NAME = re.compile\(r"(.*)"\)', source)
+        [pattern] = re.findall(r'^RUN_NAME = re.compile\(r"(.*)"\)', source, re.M)
         self.assertEqual(re.fullmatch(pattern, "{0} #{1} {2}".format("review", "7", "a-b")).groups(), ("7", "a-b"))
+        [pattern] = re.findall(r'RESOLVE_RUN_NAME = re.compile\(r"(.*)"\)', source)
+        for job in ("resolve", "fix"):
+            self.assertEqual(re.fullmatch(pattern, "{0} #{1} {2}".format(job, "7", "")).groups(), ("7",))
 
     def test_watchdog_can_be_run_by_hand(self):
-        self.assertIn("options: [review, start, watchdog]", self.TEXT)
+        self.assertIn("options: [review, start, resolve, fix, watchdog]", self.TEXT)
         self.assertIn("github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.job == 'watchdog')", self.TEXT)
 
     def test_pull_request_number_is_passed_as_a_number(self):
-        for line in re.findall(r"^\s+pr: \$\{\{.*", self.TEXT, re.M):
+        lines = [line for line in re.findall(r"^\s+pr: \$\{\{.*", self.TEXT, re.M) if "inputs.pr" in line]
+        self.assertEqual(len(lines), 3)
+        for line in lines:
             with self.subTest(line):
                 self.assertIn("fromJSON(inputs.pr)", line)
+
+    def job(self, name):
+        return re.search(rf"^  {name}:\n(.*?)(?=^  [\w-]+:\n|\Z)", self.TEXT, re.M | re.S).group(1)
+
+    def test_review_and_resolve_never_overlap(self):
+        for name in ("review", "resolve"):
+            with self.subTest(name):
+                self.assertIn("group: review-pr-${{ inputs.pr }}\n      cancel-in-progress: false", self.job(name))
+
+    def test_pc_jobs_start_only_by_dispatch(self):
+        for name in ("review", "resolve"):
+            with self.subTest(name):
+                self.assertIn("if: github.event_name == 'workflow_dispatch' && ", self.job(name))
+
+    def test_fix_is_requested_only_by_the_author_on_a_pull_request(self):
+        job = self.job("request-fix")
+        self.assertIn("github.event_name == 'issue_comment' && github.event.issue.pull_request &&", job)
+        self.assertIn("github.event.comment.user.login == github.event.issue.user.login", job)
+        # 코멘트 본문은 조건에서만 보고 어디에도 넘기지 않는다
+        self.assertEqual(self.TEXT.count("comment.body"), 1)
 
 
 if __name__ == "__main__":

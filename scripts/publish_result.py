@@ -42,12 +42,12 @@ def refuse_secrets(text):
 
 
 def hand_over(repository, issue, text):
-    """이슈에 남기고 사람을 기다린다. AI가 정한 파일 이름도 들어가므로 올리기 전에 검사한다."""
+    """이슈나 PR에 남기고 사람을 기다린다. AI가 정한 파일 이름도 들어가므로 올리기 전에 검사한다."""
     refuse_secrets(text)
     gh.comment(repository, issue, text)
     gh.add_label(repository, issue, "needs-human")
     gh.remove_label(repository, issue, "ai-ready")
-    print("사람의 결정이 필요해 이슈에 남겼습니다.")
+    print("사람의 결정이 필요해 코멘트를 남겼습니다.")
 
 
 def pr_body(summary, checks, issue):
@@ -57,17 +57,42 @@ def pr_body(summary, checks, issue):
     return "\n\n".join([*parts, f"Closes #{issue}"])
 
 
+def run_git(clean, *args, **options):
+    # 개인 설정(커밋 서명, 주소 바꾸기 등)과 hook을 쓰지 않는다
+    command = ["git", "-C", clean, "-c", "core.hooksPath=/dev/null", "-c", "credential.helper=",
+               "-c", "credential.helper=!gh auth git-credential", *args]
+    env = {**gh.login_env(), "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0"}
+    return subprocess.run(command, env=env, encoding="utf-8", **{"check": True, **options})
+
+
+def apply_changes(work, clean):
+    """AI의 변경을 clean으로 옮긴다. 사람이 해야 하는 의존성 변경이면 옮기지 않고 그 파일들을 돌려준다."""
+    applied = script("apply-ai-changes.sh", work, clean, stdout=subprocess.PIPE)
+    lines = applied.stdout.rstrip("\n").split("\n")
+    if applied.returncode == 4:
+        return lines[1:]
+    if applied.returncode != 0:
+        # AI가 정한 파일 이름이 runner의 명령(::로 시작하는 줄)으로 읽히지 않게 앞에 글자를 붙인다
+        print("\n".join(f"- {line}" for line in lines))
+        sys.exit("::error::AI의 변경을 반영하지 않았습니다.")
+    return []
+
+
+def has_changes(clean):
+    return run_git(clean, "diff", "--cached", "--quiet", check=False).returncode != 0
+
+
+def commit(clean, title):
+    """스테이징된 변경을 담당자의 이름으로 커밋한다. 비밀값이 있으면 끝낸다."""
+    if script("guard-secrets.sh", cwd=clean).returncode != 0:
+        sys.exit(1)
+    run_git(clean, "-c", f"user.name={os.environ['OWNER']}", "-c", f"user.email={os.environ['GIT_EMAIL']}",
+            "commit", "-q", "-m", title, "-m", f"AI-Assisted: {os.environ.get('AI_AGENT') or 'claude'}")
+
+
 def main(work, clean):
     repository, issue = os.environ["GITHUB_REPOSITORY"], int(os.environ["ISSUE"])
-    owner, email = os.environ["OWNER"], os.environ["GIT_EMAIL"]
-    login = gh.login_env()
-
-    def git(*args, **options):
-        # 개인 설정(커밋 서명, 주소 바꾸기 등)과 hook을 쓰지 않는다
-        command = ["git", "-C", clean, "-c", "core.hooksPath=/dev/null", "-c", "credential.helper=",
-                   "-c", "credential.helper=!gh auth git-credential", *args]
-        env = {**login, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0"}
-        return subprocess.run(command, env=env, encoding="utf-8", **{"check": True, **options})
+    owner, login = os.environ["OWNER"], gh.login_env()
 
     question = read_output(work, "needs-human.md")
     if question is not None:
@@ -76,31 +101,23 @@ def main(work, clean):
     summary = read_output(work, "summary.md") or "(AI가 요약을 쓰지 않았습니다)"
     proposed_title, proposed_branch = read_output(work, "title.txt"), read_output(work, "branch.txt")
 
-    applied = script("apply-ai-changes.sh", work, clean, stdout=subprocess.PIPE)
-    lines = applied.stdout.rstrip("\n").split("\n")
-    if applied.returncode == 4:
-        files = "\n".join(f"- `{name}`" for name in lines[1:])
+    dependencies = apply_changes(work, clean)
+    if dependencies:
+        files = "\n".join(f"- `{name}`" for name in dependencies)
         hand_over(repository, issue, "**결정 필요:** 이 이슈에는 의존성이나 빌드 설정 변경이 필요합니다. 직접 바꿔 주시겠어요?\n\n"
                                      f"AI가 바꾸려고 한 파일입니다. 변경은 반영하지 않았습니다.\n\n{files}")
         return
-    if applied.returncode != 0:
-        # AI가 정한 파일 이름이 runner의 명령(::로 시작하는 줄)으로 읽히지 않게 앞에 글자를 붙인다
-        print("\n".join(f"- {line}" for line in lines))
-        sys.exit("::error::AI의 변경을 반영하지 않았습니다.")
-    if git("diff", "--cached", "--quiet", check=False).returncode == 0:
+    if not has_changes(clean):
         hand_over(repository, issue, f"**결정 필요:** AI가 바꾼 파일이 없습니다. 이슈를 확인해 주시겠어요?\n\n{summary}")
         return
 
-    if script("guard-secrets.sh", cwd=clean).returncode != 0:
-        sys.exit(1)
     title = pull_request.title(pull_request.without_closing(proposed_title or ""), gh.api(f"repos/{repository}/issues/{issue}")["title"])
-    git("-c", f"user.name={owner}", "-c", f"user.email={email}", "commit", "-q", "-m", title,
-        "-m", f"AI-Assisted: {os.environ.get('AI_AGENT') or 'claude'}")
+    commit(clean, title)
 
-    remote = git("ls-remote", "--heads", "origin", stdout=subprocess.PIPE).stdout.splitlines()
+    remote = run_git(clean, "ls-remote", "--heads", "origin", stdout=subprocess.PIPE).stdout.splitlines()
     existing = {line.split("\t")[1][len("refs/heads/"):] for line in remote}
     branch = pull_request.branch_name(proposed_branch, issue, existing)
-    git("push", "-q", "origin", f"HEAD:refs/heads/{branch}")
+    run_git(clean, "push", "-q", "origin", f"HEAD:refs/heads/{branch}")
 
     number = gh.api(f"repos/{repository}/pulls", "POST", {
         "title": title, "head": branch, "base": os.environ["BASE_BRANCH"],

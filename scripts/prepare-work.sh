@@ -5,7 +5,7 @@
 # 기준 ref를 주면(PR 작업) checkout에 다른 사람의 PR이 들어 있다. PR에 든 에이전트 설정(hook, .mcp.json 등)은
 # sandbox 밖에서 실행될 수 있으므로 PR이 바꾼 보호 경로를 다음과 같이 처리한다.
 #   restore  <work>에서만 기준 브랜치 내용으로 되돌린다. 리뷰용이고 결과를 다시 가져오지 않는다.
-#   refuse   멈춘다. 반영용이고 사람이 처리해야 한다. 의존성 파일을 바꾼 PR도 멈춘다.
+#   refuse   종료 코드 4로 멈춘다. 반영용이고 사람이 처리해야 한다. 의존성 파일을 바꾼 PR도 멈춘다.
 #
 # <work>에는 새 로컬 git을 만든다. 에이전트가 프로젝트로 인식하고 git diff를 쓸 수 있게 하기 위해서다.
 # 원본 .git은 넣지 않고, 여기서 생긴 .git도 다시 가져오지 않는다.
@@ -24,7 +24,7 @@ if [ -n "$base" ]; then
     if [ -n "$blocked" ]; then
       echo "::error::이 PR은 AI가 다룰 수 없는 파일을 바꾸고 있습니다. 사람이 확인해 주세요."
       echo "$blocked"
-      exit 1
+      exit 4
     fi
   fi
 fi

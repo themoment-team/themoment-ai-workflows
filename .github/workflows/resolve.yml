@@ -1,0 +1,253 @@
+name: resolve
+
+# 서비스 레포의 ai.yml이 workflow_dispatch로 부른다. 작성자 PC의 AI가 리뷰 의견과 CI 실패를 한 번에 반영하고 사람에게 넘긴다.
+on:
+  workflow_call:
+    inputs:
+      pr:
+        description: PR 번호
+        type: number
+        required: true
+      job:
+        description: resolve(리뷰가 끝난 뒤 한 번) 또는 fix(작성자의 요청)
+        type: string
+        required: true
+      reviewers:
+        description: 리뷰어 순서(쉼표로 구분)
+        type: string
+        default: ""
+      bot:
+        description: 리뷰 봇의 GitHub 아이디
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  check:
+    name: Check pull request
+    # 통과하기 전에는 팀원 PC에 작업을 보내지 않는다. 누가 dispatch를 직접 실행해도 여기를 거친다
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      issues: read
+      pull-requests: read
+      statuses: read
+    outputs:
+      owner: ${{ steps.check.outputs.owner }}
+      sha: ${{ steps.check.outputs.sha }}
+      work: ${{ steps.check.outputs.work }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: themoment-team/themoment-ai-workflows
+          ref: ${{ job.workflow_sha || 'workflow-sha-missing' }}
+          path: .ai-workflows
+          persist-credentials: false
+      - name: 대상 PR, 작성자의 권한, 반영할 것이 있는지 확인
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          JOB: ${{ inputs.job }}
+          REQUESTER: ${{ github.triggering_actor }}
+          AI_REVIEWERS: ${{ inputs.reviewers }}
+          REVIEW_BOT_LOGIN: ${{ inputs.bot }}
+        run: python3 .ai-workflows/scripts/run_resolve.py check
+
+  resolve:
+    name: Resolve
+    needs: check
+    if: needs.check.outputs.work == 'true'
+    runs-on: [self-hosted, "${{ needs.check.outputs.owner }}"]
+    # job의 제한 시간을 넘기면 실패가 아니라 취소로 끝날 수 있어, 오래 걸리는 step의 제한 시간 합보다 길게 둔다
+    timeout-minutes: 150
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      issues: write
+      pull-requests: write
+      statuses: read
+    outputs:
+      sha: ${{ steps.publish.outputs.commit || steps.target.outputs.sha }}
+      commit: ${{ steps.publish.outputs.commit }}
+      handed_over: ${{ steps.refused.outputs.handed_over || steps.publish.outputs.handed_over }}
+      checks: ${{ steps.checks.outputs.result || steps.checks.outcome }}
+    env:
+      CONFIG: config/.github/ai-workflows.json
+      PR: ${{ inputs.pr }}
+      JOB: ${{ inputs.job }}
+      OWNER: ${{ needs.check.outputs.owner }}
+      AI_REVIEWERS: ${{ inputs.reviewers }}
+      REVIEW_BOT_LOGIN: ${{ inputs.bot }}
+    steps:
+      - name: 작업 폴더 비우기
+        run: find "${GITHUB_WORKSPACE:?}" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: themoment-team/themoment-ai-workflows
+          ref: ${{ job.workflow_sha || 'workflow-sha-missing' }}
+          path: .ai-workflows
+          persist-credentials: false
+      - name: PC의 gh 로그인이 작성자인지 확인
+        id: login
+        run: bash .ai-workflows/scripts/check-login.sh "$OWNER"
+
+      # 설정은 항상 기본 브랜치의 파일을 쓴다
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/${{ github.event.repository.default_branch }}
+          path: config
+          sparse-checkout: .github/ai-workflows.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: 레포 설정 읽기
+        id: config
+        run: |
+          isolated=$(python3 .ai-workflows/scripts/repo_config.py isolated_checks "$CONFIG")
+          echo "isolated=${isolated:+true}" >> "$GITHUB_OUTPUT"
+      # PC를 기다리는 동안 PR이 바뀌었을 수 있다. 반영할 커밋도 여기서 정한다
+      - name: 대상 PR을 다시 확인하고 커밋 정하기
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTER: ${{ github.triggering_actor }}
+        run: |
+          python3 .ai-workflows/scripts/run_resolve.py check
+          grep -q '^sha=.' "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.target.outputs.sha }}
+          path: clean
+          fetch-depth: 0
+          persist-credentials: false
+
+      # 기다리는 동안 반영할 것이 없어졌으면 아래를 모두 건너뛴다
+      - name: AI의 작업 폴더 만들기
+        id: prepare
+        if: steps.target.outputs.work == 'true'
+        env:
+          BASE_BRANCH: ${{ steps.target.outputs.base }}
+        run: |
+          code=0
+          bash .ai-workflows/scripts/prepare-work.sh clean work "origin/$BASE_BRANCH" refuse > refused.txt || code=$?
+          case "$code" in
+            0) echo "result=ready" >> "$GITHUB_OUTPUT" ;;
+            4) echo "result=refused" >> "$GITHUB_OUTPUT" ;;
+            *) exit "$code" ;;
+          esac
+      - name: AI가 다룰 수 없는 PR을 사람에게 넘기기
+        id: refused
+        if: steps.prepare.outputs.result == 'refused'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .ai-workflows/scripts/publish_resolve.py refused refused.txt
+
+      - name: PR 내용, 리뷰 코멘트, CI 실패, 검사 목록 넣기
+        if: steps.prepare.outputs.result == 'ready'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.target.outputs.sha }}
+        run: |
+          python3 .ai-workflows/scripts/run_resolve.py input work comments.json
+          python3 .ai-workflows/scripts/repo_config.py checks "$CONFIG" > work/.ai-in/checks.txt
+      - name: 의존성 설치
+        if: steps.prepare.outputs.result == 'ready'
+        timeout-minutes: 30
+        run: bash .ai-workflows/scripts/install-deps.sh work "$CONFIG"
+
+      - name: AI가 sandbox 안에서 반영
+        if: steps.prepare.outputs.result == 'ready'
+        timeout-minutes: 60
+        run: |
+          bash .ai-workflows/scripts/run-logged.sh ai-log.txt \
+            bash .ai-workflows/scripts/run-agent.sh work .ai-workflows/prompts/resolve.md edit "$CONFIG"
+
+      # 실패해도 push하고 결과를 마지막 코멘트에 적는다
+      - name: 별도 sandbox에서 검사
+        id: checks
+        if: steps.prepare.outputs.result == 'ready' && steps.config.outputs.isolated == 'true'
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          code=0
+          bash .ai-workflows/scripts/run-logged.sh checks-log.txt \
+            bash .ai-workflows/scripts/run-checks.sh work "$CONFIG" || code=$?
+          if [ "$code" = 3 ]; then
+            echo "result=ci" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          exit "$code"
+
+      - name: push하고 답글을 달거나 사람에게 넘기기
+        id: publish
+        if: steps.prepare.outputs.result == 'ready'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_EMAIL: ${{ steps.login.outputs.email }}
+          BRANCH: ${{ steps.target.outputs.ref }}
+        run: python3 .ai-workflows/scripts/publish_resolve.py apply work clean comments.json
+
+  finish:
+    name: Wait for CI
+    needs: [check, resolve]
+    # 반영할 것이 없으면 resolve를 건너뛰고 바로 여기로 온다
+    if: >-
+      !cancelled() && needs.check.outputs.sha != '' && needs.resolve.outputs.handed_over != 'true' &&
+      (needs.resolve.result == 'success' || needs.resolve.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      issues: write
+      pull-requests: write
+      statuses: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: themoment-team/themoment-ai-workflows
+          ref: ${{ job.workflow_sha || 'workflow-sha-missing' }}
+          path: .ai-workflows
+          persist-credentials: false
+      - name: CI를 기다린 뒤 리뷰어나 작성자에게 넘기기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          JOB: ${{ inputs.job }}
+          AI_REVIEWERS: ${{ inputs.reviewers }}
+          REVIEW_BOT_LOGIN: ${{ inputs.bot }}
+          SHA: ${{ needs.resolve.outputs.sha || needs.check.outputs.sha }}
+          COMMIT: ${{ needs.resolve.outputs.commit }}
+          CHECKS: ${{ needs.resolve.outputs.checks }}
+        run: python3 .ai-workflows/scripts/run_resolve.py finish
+
+  report-failure:
+    name: Report failure
+    needs: [check, resolve, finish]
+    # PC가 꺼지거나 job-started.sh가 거부해도 알리도록 별도 job에 둔다. 사람이 취소한 경우는 failure()가 아니다
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: themoment-team/themoment-ai-workflows
+          ref: ${{ job.workflow_sha || 'workflow-sha-missing' }}
+          path: .ai-workflows
+          persist-credentials: false
+      - name: PR에 실패 알리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          JOB: ${{ inputs.job }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 .ai-workflows/scripts/run_resolve.py fail

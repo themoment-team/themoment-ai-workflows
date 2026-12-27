@@ -143,6 +143,16 @@ class ReviewChainTest(unittest.TestCase):
         self.assertEqual(self.pending(comments=[self.skip_mark("stranger")]), ["a", "b"])
         self.assertEqual(self.pending(comments=[self.skip_mark("github-actions[bot]")]), ["b"])
 
+    def test_marks_count_only_at_the_start_of_a_pipeline_comment(self):
+        quoted = {**self.skip_mark("github-actions[bot]"), "body": "**결정 필요:** " + review_chain.skip_comment("a", "x")}
+        self.assertEqual(self.pending(comments=[quoted]), ["a", "b"])
+        mark = review_chain.RESOLVED_MARK
+        for author, body, expected in (("github-actions[bot]", f"{mark}\n끝", True), ("stranger", f"{mark}\n끝", False),
+                                       ("github-actions[bot]", f"질문 {mark}", False)):
+            with self.subTest(author=author, body=body):
+                self.assertEqual(review_chain.marked([{"user": user(author), "body": body}], mark), expected)
+        self.assertFalse(review_chain.marked([{"user": None, "body": mark}], mark))
+
     def test_started_at_uses_the_last_label(self):
         def event(time, name="review:team", kind="labeled"):
             return {"event": kind, "label": {"name": name}, "created_at": time}

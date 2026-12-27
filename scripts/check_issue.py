@@ -4,8 +4,7 @@
 """
 
 import os
-import subprocess
-from urllib.parse import quote
+from functools import partial
 
 import gh
 import pull_request
@@ -35,13 +34,7 @@ def refusal(issue, permission, pull_requests):
 
 def main():
     repository, number = os.environ["GITHUB_REPOSITORY"], int(os.environ["ISSUE"])
-
-    def permission(login):
-        try:
-            return gh.api(f"repos/{repository}/collaborators/{quote(login, safe='')}/permission")["permission"]
-        except (subprocess.CalledProcessError, ValueError, KeyError, TypeError):
-            return None
-
+    permission = partial(gh.permission, repository)
     # 이벤트에 담긴 값은 라벨을 붙인 시점의 것이라 지금 상태를 다시 읽는다
     issue = gh.api(f"repos/{repository}/issues/{number}")
     # GitHub의 PR과 이슈 연결은 기본 브랜치로 가는 PR에만 생겨서 본문으로 찾는다
