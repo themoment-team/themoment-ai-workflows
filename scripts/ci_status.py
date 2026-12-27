@@ -41,10 +41,14 @@ def read(repository, sha):
 
 def report(repository, failed):
     """AI에게 줄 실패한 검사의 이름과 로그 끝부분."""
-    parts = []
+    parts, size = [], 0
     for check in failed:
+        # 어차피 잘릴 로그는 내려받지 않는다
+        if size >= MAX_REPORT:
+            break
         log = _log_tail(repository, check["job"])
         parts.append(f"## {check['name']}\n\n" + (f"```\n{log}\n```" if log else "(로그 없음)"))
+        size += len(parts[-1])
     return "\n\n".join(parts)[:MAX_REPORT] + "\n" if parts else "실패한 검사가 없습니다.\n"
 
 
