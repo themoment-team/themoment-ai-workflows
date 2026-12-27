@@ -12,7 +12,7 @@ if [ "$(uname -s)" != Linux ]; then
   echo "macOS에서는 같은 수준의 격리를 만들 수 없어 검사를 CI에 맡깁니다."
   exit 3
 fi
-checks=$(python3 "$here/repo_config.py" checks "$config")
+checks=$(python3 "$here/repo_config.py" isolated_checks "$config")
 toolchains=$(python3 "$here/repo_config.py" toolchains "$config")
 repo_env=$(python3 "$here/repo_config.py" env "$config")
 

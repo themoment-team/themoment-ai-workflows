@@ -48,7 +48,8 @@ class ExamplesTest(unittest.TestCase):
         self.assertTrue(examples)
         for path in examples:
             with self.subTest(path.name):
-                self.assertTrue(repo_config.parse(path.read_text())["checks"])
+                config = repo_config.parse(path.read_text())
+                self.assertTrue(config["checks"] or config["isolated_checks"])
 
 
 class PullRequestTest(unittest.TestCase):

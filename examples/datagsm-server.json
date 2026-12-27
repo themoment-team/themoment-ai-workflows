@@ -3,7 +3,7 @@
   "setup": [
     "./gradlew test --no-daemon"
   ],
-  "checks": [
+  "isolated_checks": [
     "./gradlew test :datagsm-common:testClasses -x :datagsm-common:test --offline --no-daemon"
   ],
   "toolchains": [

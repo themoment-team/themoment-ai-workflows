@@ -12,7 +12,7 @@ from support import ScriptTest
 class RunChecksTest(ScriptTest):
     def run_checks(self, *commands):
         self.write(self.work / "src/a.txt", "a")
-        config = self.write(self.dir / "config.json", json.dumps({"checks": list(commands)}))
+        config = self.write(self.dir / "config.json", json.dumps({"isolated_checks": list(commands)}))
         return self.run_script("run-checks.sh", self.work, config)
 
     @unittest.skipIf(sys.platform == "linux", "Linux가 아닌 PC의 동작")
