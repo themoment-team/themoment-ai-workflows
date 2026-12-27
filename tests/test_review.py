@@ -468,6 +468,20 @@ class WaitForPcTest(ChainTest):
         queued = [{"status": "queued", "created_at": "2026-12-28T11:59:00Z"}]
         self.assertEqual(self.wait(queued), (True, 61))
 
+    def test_calls_the_watchdog_when_jobs_cannot_be_read(self):
+        for found in (None, []):
+            with self.subTest(found):
+                late, waited = self.wait(found)
+                self.assertTrue(late)
+                # job의 제한 시간인 40분 안에 끝나야 한다
+                self.assertLess(waited * run_review_chain.PC_CHECK_INTERVAL, 37 * 60)
+
+    def test_failed_call_is_visible(self):
+        for name in ("review", "resolve"):
+            text = (SCRIPTS.parent / f".github/workflows/{name}.yml").read_text()
+            job = re.search(r"^  wait-for-pc:\n(.*?)(?=^  [\w-]+:\n)", text, re.M | re.S).group(1)
+            self.assertNotIn("continue-on-error", job)
+
     def run_command(self, *jobs):
         self.responses[f"GET {REPO}/actions/runs/50/jobs?per_page=100"] = {"jobs": [
             {"status": "completed", "labels": ["ubuntu-latest"], "created_at": "2020-01-01T00:00:00Z"}, *jobs]}

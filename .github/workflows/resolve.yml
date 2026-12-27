@@ -201,7 +201,6 @@ jobs:
     needs: check
     if: needs.check.outputs.work == 'true'
     # PC가 작업을 받으면 바로 끝난다. 예약 실행이 늦어도 30분 뒤에는 watchdog이 돌게 한다
-    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:

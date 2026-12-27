@@ -159,7 +159,8 @@ def pc_is_late(run, now):
 
 
 def wait_for_pc(read, now, sleep):
-    """PC가 작업을 받으면 False, PC_WAIT가 지나도록 받지 않으면 True. 끝없이 도는 것은 job의 제한 시간이 막는다."""
+    """PC가 작업을 받으면 False, PC_WAIT가 지나도록 받지 않으면 True. 끝까지 조회하지 못해도 True다."""
+    give_up = now() + PC_WAIT + timedelta(minutes=5)
     while True:
         try:
             jobs = read()
@@ -168,7 +169,7 @@ def wait_for_pc(read, now, sleep):
             jobs = []
         if jobs and all(job["status"] != "queued" for job in jobs):
             return False
-        if is_late(jobs, now()):
+        if is_late(jobs, now()) or now() >= give_up:
             return True
         sleep()
 
