@@ -52,6 +52,7 @@ class JobHookTest(unittest.TestCase):
 
     def test_denies_dispatch_from_another_branch(self):
         self.assert_denied(GITHUB_REF="refs/heads/evil", GITHUB_WORKFLOW_REF=AI_YML.replace("main", "evil"))
+        self.assert_denied(GITHUB_REF="refs/heads/evil")
         self.assert_denied(GITHUB_WORKFLOW_REF=AI_YML.replace("main", "evil"))
 
     def test_denies_other_workflow_file(self):
