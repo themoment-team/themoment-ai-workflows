@@ -25,7 +25,9 @@ class RepoConfigTest(unittest.TestCase):
 
     def test_env_cannot_change_what_runs(self):
         for name in ("PATH", "HOME", "BASH_ENV", "NODE_OPTIONS", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "GH_TOKEN",
-                     "GIT_SSH_COMMAND", "CODEX_HOME", "ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "PYTHONPATH", "lower", "A=B"):
+                     "GIT_SSH_COMMAND", "CODEX_HOME", "ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "PYTHONPATH", "lower", "A=B",
+                     "GRADLE_OPTS", "JAVA_OPTS", "MAVEN_OPTS", "GRADLE_USER_HOME", "NODE_PATH", "NODE_EXTRA_CA_CERTS",
+                     "HTTPS_PROXY", "SSL_CERT_FILE", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME", "UV_INDEX_URL", "PIP_INDEX_URL"):
             with self.subTest(name), self.assertRaises(repo_config.ConfigError):
                 repo_config.parse(json.dumps({"env": {name: "x"}}))
 
