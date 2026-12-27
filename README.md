@@ -10,14 +10,14 @@
 | 위치 | 내용 |
 |---|---|
 | `team-guide.md` | runner의 AI가 모든 작업에서 따르는 팀 공통 지침 |
-| `runner/` | 팀원 PC의 runner에 설치하는 파일 |
+| `runner/` | 팀원 PC에 runner를 설치하고 점검하는 스크립트와 hook |
 | `scripts/` | 워크플로우가 쓰는 스크립트. 셸은 파일 이동과 AI 실행, Python은 판단 로직 |
 | `config/` | Claude Code sandbox 설정 |
 | `prompts/` | AI에게 주는 작업 지시 |
 | `.github/workflows/implement.yml` | `ai-ready` 이슈를 구현하고 PR을 여는 reusable workflow |
 | `templates/` | 서비스 레포에 두는 파일. `ai.yml`은 서비스 레포의 `.github/workflows/ai.yml`이 된다 |
 | `examples/` | 서비스 레포 설정 예시 |
-| `docs/` | [sandbox에서 되는 검사와 안 되는 검사](docs/sandbox-limits.md) |
+| `docs/` | [내 PC에 runner 설치하기](docs/runner-setup.md), [sandbox에서 되는 검사와 안 되는 검사](docs/sandbox-limits.md) |
 | `tests/` | 단위 테스트 |
 
 ## 이슈를 구현시키기
@@ -34,11 +34,7 @@
 이 레포를 쓰는 서비스 레포는 공개되어 있어서 외부인도 PR을 보낼 수 있습니다.
 `runner/job-started.sh`는 작업이 시작되기 전에 PC에서 실행되어, 기본 브랜치의 `ai.yml`이 시작한 작업만 통과시킵니다.
 
-runner의 `.env`에 아래 줄을 넣고 runner를 다시 시작하면 적용됩니다. 같은 폴더의 `allowed-owner`도 필요합니다.
-
-```
-ACTIONS_RUNNER_HOOK_JOB_STARTED=<이 레포 경로>/runner/job-started.sh
-```
+`runner/setup.sh`가 이 파일을 runner 폴더의 `hook/`에 복사하고, 조직에 등록하기 전에 적용합니다. [내 PC에 runner 설치하기](docs/runner-setup.md)를 따라 설치합니다.
 
 ## AI를 실행하는 방법
 
