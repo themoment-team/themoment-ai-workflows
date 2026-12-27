@@ -60,8 +60,10 @@ def hand_over(repository, issue, text, mark=""):
     print("사람의 결정이 필요해 코멘트를 남겼습니다.")
 
 
-def pr_body(summary, checks, issue):
+def pr_body(summary, checks, issue, packages):
     parts = [pull_request.without_closing(summary.strip())[:60000]]
+    if packages:
+        parts.append("## 승인한 라이브러리\n\n" + "\n".join(f"- {item}" for item in packages.split(", ")))
     if checks not in ("", "skipped"):
         parts.append(f"## 별도 sandbox 검사\n\n{CHECKS.get(checks, '실패')}")
     return "\n\n".join([*parts, f"Closes #{issue}"])
@@ -92,12 +94,12 @@ def has_changes(clean):
     return run_git(clean, "diff", "--cached", "--quiet", check=False).returncode != 0
 
 
-def commit(clean, title):
-    """스테이징된 변경을 담당자의 이름으로 커밋한다. 비밀값이 있으면 끝낸다."""
+def commit(clean, title, body=None):
+    """스테이징된 변경을 담당자의 이름으로 커밋한다. body가 없으면 AI의 변경이다. 비밀값이 있으면 끝낸다."""
     if script("guard-secrets.sh", cwd=clean).returncode != 0:
         sys.exit(1)
     run_git(clean, "-c", f"user.name={os.environ['OWNER']}", "-c", f"user.email={os.environ['GIT_EMAIL']}",
-            "commit", "-q", "-m", title, "-m", f"AI-Assisted: {os.environ.get('AI_AGENT') or 'claude'}")
+            "commit", "-q", "-m", title, "-m", body or f"AI-Assisted: {os.environ.get('AI_AGENT') or 'claude'}")
 
 
 def main(work, clean):
@@ -131,7 +133,7 @@ def main(work, clean):
 
     number = gh.api(f"repos/{repository}/pulls", "POST", {
         "title": title, "head": branch, "base": os.environ["BASE_BRANCH"],
-        "body": pr_body(summary, os.environ.get("CHECKS", ""), issue),
+        "body": pr_body(summary, os.environ.get("CHECKS", ""), issue, os.environ.get("PACKAGES", "")),
     }, env=login)["number"]
     print(f"PR #{number}을 열었습니다.")
     # PR은 이미 열렸으므로 여기서 실패해도 작업 실패로 알리지 않는다

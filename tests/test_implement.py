@@ -302,7 +302,8 @@ class WorkflowFileTest(unittest.TestCase):
     ROOT = SCRIPTS.parent
     # 이 레포의 코드를 내려받는 횟수와 토큰을 쓰는 step
     WORKFLOWS = {
-        "implement.yml": (4, {"담당자, 권한, 중복 PR 확인", "이슈의 제목과 본문, 검사 목록 넣기", "PR을 열거나 사람에게 넘기기",
+        "implement.yml": (4, {"담당자, 권한, 중복 PR, 라이브러리 승인 줄 확인", "이슈의 제목과 본문, 검사 목록 넣기",
+                              "설치할 수 없는 승인을 사람에게 넘기기", "PR을 열거나 사람에게 넘기기",
                               "이슈에 남긴 질문을 Discord로 알리기", "이슈에 실패 알리기"}),
         "start-review.yml": (1, {"대상 PR이면 라벨을 붙이고 첫 리뷰어 부르기"}),
         "review.yml": (3, {"대상 PR과 리뷰어의 차례 확인", "대상 PR과 차례를 다시 확인하고 커밋 정하기",

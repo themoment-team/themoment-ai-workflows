@@ -14,6 +14,7 @@
 | `scripts/` | 워크플로우가 쓰는 스크립트. 셸은 파일 이동과 AI 실행, Python은 판단 로직 |
 | `config/` | Claude Code sandbox 설정, Discord 사용자 ID, 위험도 규칙 |
 | `prompts/` | AI에게 주는 작업 지시 |
+| `skills/` | 팀원이 자기 PC의 Claude Code나 Codex에서 직접 부르는 스킬 원본. 배포는 하네스가 한다 |
 | `.github/workflows/implement.yml` | `ai-ready` 이슈를 구현하고 PR을 여는 reusable workflow |
 | `.github/workflows/start-review.yml`, `review.yml` | 팀원 AI 리뷰를 순서대로 이어 가는 reusable workflow |
 | `.github/workflows/resolve.yml`, `request-fix.yml` | 리뷰 의견을 작성자 PC에서 한 번에 반영하는 reusable workflow |
@@ -32,6 +33,24 @@
 4. 거부되거나 실패하면 이유나 실행 기록이 이슈에 남습니다. 해결한 뒤 `ai-ready`를 뗐다가 다시 붙입니다.
 
 공개 로그에는 AI의 출력을 남기지 않습니다. 담당자 PC의 runner 작업 폴더에 있는 `ai-log.txt`와 `checks-log.txt`에서 볼 수 있고, 다음 작업이 시작되면 지워집니다.
+
+### 라이브러리 승인하기
+
+AI는 의존성을 바꿀 수 없습니다. 필요한 라이브러리는 이슈 본문의 `## 결정 사항` 바로 아래에 정확한 버전으로 적습니다. 다른 제목 아래, 코드 블록, 코멘트에 적은 것은 승인이 아닙니다.
+
+```
+- 라이브러리 추가: zod@4.1.5
+- 개발용 라이브러리 추가: @types/node@24.0.0
+```
+
+- AI 단계 전에 스크립트가 패키지의 설치 스크립트를 실행하지 않고 설치해서 같은 PR에 별도 커밋으로 넣습니다. 이미 쓰는 라이브러리면 버전을 바꿉니다. 한 이슈에 5개까지입니다.
+- 최상위에 `pnpm-lock.yaml`이나 `uv.lock`이 있는 레포만 지원하고 최상위 패키지에 추가합니다. Gradle처럼 지원하지 않는 레포, 하위 패키지가 이미 쓰는 라이브러리, 모양이 틀린 줄, 설치 실패는 `needs-human`으로 넘깁니다.
+- 이렇게 만든 PR은 의존성 파일을 바꾼 PR이라 리뷰 의견이 자동으로 반영되지 않습니다.
+
+### 직접 부르는 스킬
+
+- `/ready <이슈 번호>`: 애매한 점을 정해 `## 결정 사항`에 적고 `ai-ready`를 붙입니다. `needs-human`으로 멈춘 이슈를 다시 시작할 때도 씁니다.
+- `/review-pr <PR 번호>`: 자동 순서와 별개로 PR을 직접 리뷰합니다. 기준은 이 레포 `main`의 `prompts/review.md`를 매번 읽어 씁니다.
 
 ## 팀원 AI가 PR을 리뷰하기
 
@@ -86,7 +105,7 @@ AI가 이슈나 리뷰 글에 속더라도 PC의 로그인 정보가 새지 않�
 | `work/` | AI (sandbox 안) | 원본 `.git`이 없는 복사본. `.ai-in/`으로 입력을 받고 `.ai-out/`에 결과를 쓴다 |
 
 1. `prepare-work.sh`가 `clean/`에서 `work/`를 만든다. PR에 든 에이전트 설정은 기준 브랜치의 것으로 되돌리거나 거부한다.
-2. `install-deps.sh`가 의존성을 미리 설치한다. AI 단계에는 네트워크가 없다. PR 작업이면 기준 브랜치의 코드로 설치해서 PR의 코드가 sandbox 밖에서 실행되지 않는다.
+2. `install-deps.sh`가 의존성을 미리 설치한다. AI 단계에는 네트워크가 없다. PR 작업이면 기준 브랜치의 코드로 설치해서 PR의 코드가 sandbox 밖에서 실행되지 않는다. 이슈를 구현할 때는 이어서 `approved_packages.py`가 승인한 라이브러리를 설치한다.
 3. `run-agent.sh`가 Claude Code나 Codex를 sandbox 안에서 실행한다. 토큰은 넘기지 않는다.
 4. Gradle처럼 AI의 sandbox에서 돌지 않는 검사는 `run-checks.sh`가 별도 sandbox에서 돌린다(Linux, WSL2만).
 5. `apply-ai-changes.sh`가 변경만 `clean/`으로 옮긴다. CI, 에이전트 설정, 링크, 의존성 변경은 거부하고 `clean/`을 원래대로 되돌린다.
