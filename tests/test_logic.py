@@ -1,0 +1,153 @@
+"""GitHub 응답을 보고 판단하는 로직."""
+
+import json
+import unittest
+
+import support  # noqa: F401  scripts/를 import 경로에 넣는다
+import pull_request
+import repo_config
+import review_chain
+import review_comments
+import review_post
+
+BOT = "pr-agent-demo[bot]"
+
+
+def user(login, kind="User"):
+    return {"login": login, "type": kind}
+
+
+class RepoConfigTest(unittest.TestCase):
+    def test_defaults(self):
+        config = repo_config.parse("{}")
+        self.assertEqual(config["base_branch"], "develop")
+        self.assertEqual(config["setup"], [])
+
+    def test_env_cannot_change_what_runs(self):
+        for name in ("PATH", "HOME", "BASH_ENV", "NODE_OPTIONS", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "GH_TOKEN",
+                     "GIT_SSH_COMMAND", "CODEX_HOME", "ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "PYTHONPATH", "lower", "A=B",
+                     "GRADLE_OPTS", "JAVA_OPTS", "MAVEN_OPTS", "GRADLE_USER_HOME", "NODE_PATH", "NODE_EXTRA_CA_CERTS",
+                     "HTTPS_PROXY", "SSL_CERT_FILE", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME", "UV_INDEX_URL", "PIP_INDEX_URL"):
+            with self.subTest(name), self.assertRaises(repo_config.ConfigError):
+                repo_config.parse(json.dumps({"env": {name: "x"}}))
+
+    def test_service_env_is_allowed(self):
+        env = {"API_BASE_URL": "http://localhost:8080"}
+        self.assertEqual(repo_config.parse(json.dumps({"env": env}))["env"], env)
+
+    def test_rejects_mistakes(self):
+        for raw in ("[]", "{", '{"check": []}', '{"setup": "pnpm i"}', '{"checks": ["a\\nb"]}', '{"toolchains": ["ruby"]}',
+                    '{"base_branch": "--upload-pack=x"}', '{"env": {"A": 1}}'):
+            with self.subTest(raw), self.assertRaises(repo_config.ConfigError):
+                repo_config.parse(raw)
+
+
+class PullRequestTest(unittest.TestCase):
+    def reason(self, head="add/x", base="develop", repo="team/app", state="open"):
+        head_repo = {"full_name": repo} if repo else None
+        pr = {"head": {"ref": head, "repo": head_repo}, "base": {"ref": base}, "state": state}
+        return pull_request.skip_reason(pr, "team/app", "develop")
+
+    def test_targets(self):
+        self.assertIsNone(self.reason())
+        self.assertIsNotNone(self.reason(repo="stranger/app"))
+        self.assertIsNotNone(self.reason(repo=None))
+        self.assertIsNotNone(self.reason(head="hotfix/login", base="main"))
+        self.assertIsNotNone(self.reason(head="develop", base="main"))
+        self.assertIsNotNone(self.reason(state="closed"))
+
+    def test_branch_names(self):
+        self.assertEqual(pull_request.branch_name("fix/login-error\n", 7, set()), "fix/login-error")
+        for bad in (None, "", "feature/x", "fix/한글", "fix/a b", "fix/../main", "fix/x;rm", "fix/" + "a" * 80, "main"):
+            with self.subTest(bad):
+                self.assertEqual(pull_request.branch_name(bad, 7, set()), "add/issue-7")
+        self.assertEqual(pull_request.branch_name("fix/a", 7, {"fix/a", "fix/a-2"}), "fix/a-3")
+
+
+class ReviewCommentsTest(unittest.TestCase):
+    def comment(self, number, author, body="지적", reply_to=None, kind="User"):
+        return {"id": number, "user": user(author, kind), "path": "a.js", "line": 1, "body": body, "in_reply_to_id": reply_to}
+
+    def test_only_bot_and_writers_are_trusted(self):
+        comments = [self.comment(1, BOT, kind="Bot"), self.comment(2, "member"), self.comment(3, "stranger"),
+                    self.comment(4, "other[bot]", kind="Bot")]
+        permissions = {"member": "write", "stranger": "read"}
+        trusted = review_comments.trusted_authors(comments, BOT, permissions.get)
+        self.assertEqual(trusted, {BOT, "member"})
+        self.assertEqual([f["id"] for f in review_comments.findings(comments, trusted)], [1, 2])
+
+    def test_status_comes_from_trusted_replies_only(self):
+        comments = [self.comment(1, "member"), self.comment(2, "member"), self.comment(3, "member"),
+                    self.comment(4, "github-actions[bot]", "반영함. 고침", 1, "Bot"),
+                    self.comment(5, "member", "반영하지 않음", 2),
+                    self.comment(6, "stranger", "반영함", 3)]
+        found = review_comments.findings(comments, {"member"})
+        self.assertEqual([f["status"] for f in found], ["applied", "declined", "open"])
+
+    def test_deleted_account_is_ignored(self):
+        comment = {**self.comment(1, "x"), "user": None}
+        self.assertEqual(review_comments.trusted_authors([comment], BOT, {}.get), {BOT})
+        self.assertEqual(review_comments.findings([comment], {BOT}), [])
+
+    def test_replies_only_to_asked_comments(self):
+        replies = [{"id": 1, "reply": "반영함"}, {"id": 1, "reply": "again"}, {"id": 9, "reply": "x"}, {"id": 2, "reply": 3}, "x"]
+        self.assertEqual(review_comments.valid_replies(replies, [{"id": 1}, {"id": 2}]), {1: "반영함"})
+        self.assertEqual(review_comments.valid_replies({"id": 1}, [{"id": 1}]), {})
+
+
+class ReviewChainTest(unittest.TestCase):
+    SINCE = "2026-12-27T00:00:00Z"
+    LATER = "2026-12-27T00:10:00Z"
+
+    def pending(self, reviews=(), comments=()):
+        return review_chain.pending(["owner", "a", " b ", "", "A"], "Owner", self.SINCE, reviews, comments)
+
+    def skip_mark(self, author):
+        return {"user": user(author), "created_at": self.LATER, "body": review_chain.skip_comment("a")}
+
+    def test_order_without_author_and_duplicates(self):
+        self.assertEqual(self.pending(), ["a", "b"])
+
+    def test_only_reviews_after_start_count(self):
+        old = {"user": user("a"), "submitted_at": "2026-12-26T23:59:59Z"}
+        new = {"user": user("A"), "submitted_at": self.LATER}
+        self.assertEqual(self.pending(reviews=[old]), ["a", "b"])
+        self.assertEqual(self.pending(reviews=[old, new]), ["b"])
+
+    def test_stranger_cannot_fake_a_skip(self):
+        self.assertEqual(self.pending(comments=[self.skip_mark("stranger")]), ["a", "b"])
+        self.assertEqual(self.pending(comments=[self.skip_mark("github-actions[bot]")]), ["b"])
+
+    def test_started_at_uses_the_last_label(self):
+        def event(time, name="review:team", kind="labeled"):
+            return {"event": kind, "label": {"name": name}, "created_at": time}
+        self.assertIsNone(review_chain.started_at([event("1", "bug"), {"event": "closed"}]))
+        self.assertEqual(review_chain.started_at([event("1"), event("2"), event("3", kind="unlabeled")]), "2")
+
+
+class ReviewPostTest(unittest.TestCase):
+    PATCH = "@@ -1,2 +1,3 @@\n a\n-b\n+c\n+++ d\n@@ -10 +11 @@ f\n-x\n+y\n\\ No newline at end of file"
+
+    def build(self, *comments):
+        files = [{"filename": "a.js", "patch": self.PATCH}, {"filename": "image.png"}]
+        return review_post.build({"summary": "요약", "comments": list(comments)}, files, "sha")["comments"]
+
+    def test_right_lines(self):
+        self.assertEqual(review_post.right_lines(self.PATCH), {1, 2, 3, 11})
+        self.assertEqual(review_post.right_lines(None), set())
+
+    def test_comment_outside_diff_moves_to_nearest_line(self):
+        self.assertEqual(self.build({"path": "a.js", "line": 2, "body": "x"})[0]["body"], "x")
+        moved = self.build({"path": "a.js", "line": 9, "body": "x"}, {"path": "b.js", "line": 5, "body": "x"})
+        self.assertEqual([(c["path"], c["line"]) for c in moved], [("a.js", 11), ("a.js", 3)])
+        self.assertIn("`b.js:5`", moved[1]["body"])
+
+    def test_rejects_wrong_shape(self):
+        for bad in ([], {}, {"summary": 1}, {"summary": "x", "comments": {}}):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                review_post.build(bad, [], "sha")
+        self.assertEqual(self.build({"path": "a.js", "line": 1}), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

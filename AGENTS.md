@@ -18,7 +18,7 @@
 
 ## 검사
 
-`python3 -m unittest discover -s tests`, `shellcheck runner/*.sh`, `actionlint`. CI가 같은 검사를 돌린다.
+`python3 -m unittest discover -s tests`, `shellcheck -x runner/*.sh scripts/*.sh`, `actionlint`. CI가 같은 검사를 돌린다.
 
 ## 커밋
 
