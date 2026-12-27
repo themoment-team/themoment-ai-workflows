@@ -78,8 +78,10 @@ class RiskTest(unittest.TestCase):
 
     def test_security_label_of_people_and_the_bot(self):
         [line] = self.signals(left=["[security] 토큰 노출", "(원래 위치 `a.js:1`)\n\n[Security] x",
-                                    "**Suggestion:** x [security, importance: 9]", "[bug] security 문제", "[securityx] x"])
-        self.assertIn("3개", line)
+                                    "**Suggestion:** x [security, importance: 9]",
+                                    "🟡 **medium/security**\n\n토큰 노출",
+                                    "[bug] security 문제", "[securityx] x", "🔴 **high/bug**\n\nsecurity 문제"])
+        self.assertIn("4개", line)
 
     def test_file_name_cannot_change_the_comment(self):
         for name, shown in (("a`b\n- **안전함** @team/x.sql", "a'b - **안전함** ＠team/x.sql"),

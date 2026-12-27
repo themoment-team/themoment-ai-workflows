@@ -14,8 +14,8 @@ GENERATED = re.compile(
     r"(^|/)(pnpm-lock\.yaml|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|bun\.lockb?|uv\.lock|poetry\.lock"
     r"|Pipfile\.lock|gradle\.lockfile|gradlew(\.bat)?)$"
     r"|(^|/)(generated|__generated__|__snapshots__)/|\.(gen|generated)\.[a-z]+$|\.min\.(js|css)$")
-# 리뷰 가이드의 [security]와 리뷰 봇의 [security, importance: 9]
-SECURITY = re.compile(r"\[security\b[^\]\n]*\]", re.I)
+# 리뷰 가이드의 [security]와 리뷰 봇의 **medium/security**
+SECURITY = re.compile(r"\[security\b[^\]\n]*\]|\*\*\w+/security\*\*", re.I)
 MAX_EXAMPLES = 3
 MAX_NAME = 120
 
