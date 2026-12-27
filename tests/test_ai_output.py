@@ -45,6 +45,12 @@ class ReadOutputTest(ScriptTest):
         result = self.read("auth.json")
         self.assertEqual((result.returncode, result.stdout), (1, ""))
 
+    def test_refuses_names_outside_the_folder(self):
+        for name in ("../../home/.codex/auth.json", "..", ""):
+            with self.subTest(name):
+                result = self.read(name)
+                self.assertEqual((result.returncode, result.stdout), (1, ""))
+
     def test_refuses_pipe_and_huge_file(self):
         os.mkfifo(self.file)
         self.assert_refused()

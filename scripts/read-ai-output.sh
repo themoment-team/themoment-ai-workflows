@@ -7,6 +7,7 @@ set -euo pipefail
 name=$2 dir="$1/.ai-out" file="$1/.ai-out/$2"
 die() { echo "::error::AI 출력 $name: $1" >&2; exit 1; }
 
+case "$name" in "" | */* | . | ..) die "파일 이름만 받습니다" ;; esac
 [ -L "$dir" ] && die ".ai-out이 링크입니다"
 [ -L "$file" ] && die "링크는 허용하지 않습니다"
 [ -e "$file" ] || exit 3
