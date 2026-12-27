@@ -13,6 +13,7 @@
 | `runner/` | 팀원 PC의 runner에 설치하는 파일 |
 | `scripts/` | 워크플로우가 쓰는 스크립트. 셸은 파일 이동과 AI 실행, Python은 판단 로직 |
 | `config/` | Claude Code sandbox 설정 |
+| `prompts/` | AI에게 주는 작업 지시 |
 | `tests/` | 단위 테스트 |
 
 ## PC에서 실행되는 작업 제한
