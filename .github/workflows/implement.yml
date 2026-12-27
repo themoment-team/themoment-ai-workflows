@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: themoment-team/themoment-ai-workflows
-          ref: ${{ job.workflow_sha }}
+          ref: ${{ job.workflow_sha || 'workflow-sha-missing' }}
           path: .ai-workflows
           persist-credentials: false
       - name: 담당자, 권한, 중복 PR 확인
@@ -58,7 +58,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: themoment-team/themoment-ai-workflows
-          ref: ${{ job.workflow_sha }}
+          ref: ${{ job.workflow_sha || 'workflow-sha-missing' }}
           path: .ai-workflows
           persist-credentials: false
       - name: PC의 gh 로그인이 담당자인지 확인

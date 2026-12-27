@@ -13,6 +13,8 @@ import pull_request
 
 def refusal(issue, permission, pull_requests):
     """거부하는 이유. 통과하면 None. permission은 로그인 이름의 권한을 돌려주고, 조회에 실패하면 None을 돌려준다."""
+    if issue["state"] != "open":
+        return "이슈가 닫혀 있습니다."
     assignees = issue["assignees"]
     if len(assignees) != 1:
         return f"담당자가 정확히 한 명이어야 합니다. 지금은 {len(assignees)}명입니다."
@@ -43,8 +45,7 @@ def main():
     # 이벤트에 담긴 값은 라벨을 붙인 시점의 것이라 지금 상태를 다시 읽는다
     issue = gh.api(f"repos/{repository}/issues/{number}")
     # GitHub의 PR과 이슈 연결은 기본 브랜치로 가는 PR에만 생겨서 본문으로 찾는다
-    labeled = gh.api_list(f"repos/{repository}/issues?state=open&labels=ai-generated")
-    reason = refusal(issue, permission, [item for item in labeled if item.get("pull_request")])
+    reason = refusal(issue, permission, gh.api_list(f"repos/{repository}/pulls?state=open"))
     if reason:
         print(f"::warning::AI 작업을 시작하지 않음: {reason}")
         gh.comment(repository, number, f"AI 작업을 시작하지 않았습니다. {reason}\n\n"

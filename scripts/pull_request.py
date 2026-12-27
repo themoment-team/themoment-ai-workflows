@@ -5,6 +5,7 @@ import re
 BRANCH = re.compile(r"(add|update|fix|refactor|docs|test|cicd)/[a-z0-9]+(-[a-z0-9]+)*")
 MAX_BRANCH_LENGTH = 60
 MAX_TITLE_LENGTH = 100
+CLOSING = r"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?\s+"
 
 
 def skip_reason(pull_request, repository, base_branch):
@@ -43,4 +44,9 @@ def title(proposed, issue_title):
 
 def closes(body, issue):
     """PR 본문에 이 이슈를 닫는 문구(Closes #N 등)가 있는지."""
-    return re.search(rf"\b(close[sd]?|fix(es|ed)?|resolve[sd]?):?\s+#{int(issue)}\b", body or "", re.I) is not None
+    return re.search(rf"{CLOSING}#{int(issue)}\b", body or "", re.I) is not None
+
+
+def without_closing(text):
+    """AI가 쓴 글에서 이슈를 닫는 단어를 지우고 번호만 남긴다. 머지할 때 다른 이슈가 닫히지 않게 한다."""
+    return re.sub(rf"{CLOSING}(?=[\w./-]*#\d|https?://)", "", text, flags=re.I)

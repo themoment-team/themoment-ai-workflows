@@ -46,7 +46,7 @@ def hand_over(repository, issue, text):
 
 
 def pr_body(summary, checks, issue):
-    parts = [summary.strip()[:60000]]
+    parts = [pull_request.without_closing(summary.strip())[:60000]]
     if checks not in ("", "skipped"):
         parts.append(f"## 별도 sandbox 검사\n\n{CHECKS.get(checks, '실패')}")
     return "\n\n".join([*parts, f"Closes #{issue}"])
@@ -88,7 +88,7 @@ def main(work, clean):
 
     if script("guard-secrets.sh", cwd=clean).returncode != 0:
         sys.exit(1)
-    title = pull_request.title(proposed_title, gh.api(f"repos/{repository}/issues/{issue}")["title"])
+    title = pull_request.title(pull_request.without_closing(proposed_title or ""), gh.api(f"repos/{repository}/issues/{issue}")["title"])
     git("-c", f"user.name={owner}", "-c", f"user.email={email}", "commit", "-q", "-m", title,
         "-m", f"AI-Assisted: {os.environ.get('AI_AGENT') or 'claude'}")
 
@@ -101,9 +101,13 @@ def main(work, clean):
         "title": title, "head": branch, "base": os.environ["BASE_BRANCH"],
         "body": pr_body(summary, os.environ.get("CHECKS", ""), issue),
     }, env=login)["number"]
-    gh.add_label(repository, number, "ai-generated")
-    gh.api(f"repos/{repository}/issues/{number}/assignees", "POST", {"assignees": [owner]}, env=login)
     print(f"PR #{number}을 열었습니다.")
+    # PR은 이미 열렸으므로 여기서 실패해도 작업 실패로 알리지 않는다
+    try:
+        gh.add_label(repository, number, "ai-generated")
+        gh.api(f"repos/{repository}/issues/{number}/assignees", "POST", {"assignees": [owner]}, env=login)
+    except subprocess.CalledProcessError:
+        print(f"::warning::PR #{number}에 ai-generated 라벨이나 담당자를 붙이지 못했습니다. 직접 붙여 주세요.")
 
 
 if __name__ == "__main__":

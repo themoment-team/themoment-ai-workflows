@@ -15,11 +15,11 @@ def labels(*names):
 
 
 class CheckIssueTest(GhTest):
-    LIST = f"GET {REPO}/issues?state=open&labels=ai-generated&per_page=100&page="
+    LIST = f"GET {REPO}/pulls?state=open&per_page=100&page="
 
     def setUp(self):
         super().setUp()
-        self.issue = {"number": 7, "title": "제목", "user": {"login": "author"}, "assignees": [{"login": "owner"}],
+        self.issue = {"number": 7, "state": "open", "title": "제목", "user": {"login": "author"}, "assignees": [{"login": "owner"}],
                       "labels": labels("ai-ready")}
         self.responses = {
             f"GET {REPO}/issues/7": self.issue,
@@ -73,6 +73,10 @@ class CheckIssueTest(GhTest):
                     self.assert_refused("확인하지 못했습니다")
             self.responses[path] = allowed
 
+    def test_refuses_closed_issue(self):
+        self.issue["state"] = "closed"
+        self.assert_refused("닫혀")
+
     def test_refuses_deleted_author(self):
         self.issue["user"] = None
         self.assert_refused("작성자")
@@ -84,8 +88,8 @@ class CheckIssueTest(GhTest):
                 self.assert_refused("담당자가 정확히 한 명")
 
     def test_refuses_duplicate_pull_request_on_any_page(self):
-        self.responses[f"{self.LIST}1"] = [{"number": 1, "body": "Closes #70", "pull_request": {"url": "x"}}] * 100
-        self.responses[f"{self.LIST}2"] = [{"number": 9, "body": "요약\n\nCloses #7", "pull_request": {"url": "x"}}]
+        self.responses[f"{self.LIST}1"] = [{"number": 1, "body": "Closes #70"}] * 100
+        self.responses[f"{self.LIST}2"] = [{"number": 9, "body": "요약\n\nCloses #7"}]
         self.assert_refused("PR #9")
 
     def test_does_not_start_when_duplicates_are_unknown(self):
@@ -232,6 +236,20 @@ class PublishTest(GhTest):
                 self.git("reset", "-q", "--hard", self.base)
         self.assertNotIn("sandbox", self.published(CHECKS="skipped")["body"])
 
+    def test_opened_pull_request_is_not_a_failure(self):
+        for step in ("labels", "assignees"):
+            with self.subTest(step):
+                response = self.responses.pop(f"POST {REPO}/issues/9/{step}")
+                self.published()
+                self.responses[f"POST {REPO}/issues/9/{step}"] = response
+                self.git("reset", "-q", "--hard", self.base)
+
+    def test_ai_cannot_close_other_issues(self):
+        self.ai(summary="Closes #42\nfixes: team/other#3, Resolved https://github.com/team/app/issues/5", title="fix #42 고침")
+        pull = self.published()
+        self.assertEqual(pull["body"], "#42\nteam/other#3, https://github.com/team/app/issues/5\n\nCloses #7")
+        self.assertEqual(pull["title"], "#42 고침")
+
     def test_question_goes_to_the_issue(self):
         self.ai(question="**결정 필요:** 어느 쪽인가요?\n")
         self.assert_handed_over("어느 쪽인가요?")
@@ -289,6 +307,11 @@ class WorkflowFileTest(unittest.TestCase):
                     with self.subTest(line):
                         self.assertRegex(line, r"^\s+[\w-]+: ")
                         self.assertNotRegex(line, r"^\s+(- )?run:")
+
+    def test_missing_workflow_commit_does_not_fall_back_to_main(self):
+        text = (self.ROOT / ".github/workflows/implement.yml").read_text()
+        self.assertEqual(text.count("ref: ${{ job.workflow_sha || 'workflow-sha-missing' }}"), 2)
+        self.assertEqual(text.count("job.workflow_sha"), 2)
 
     def test_tokens_only_in_steps_that_need_them(self):
         text = (self.ROOT / ".github/workflows/implement.yml").read_text()
