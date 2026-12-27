@@ -107,6 +107,10 @@ class InstallDepsTest(ScriptTest):
         self.assertNotEqual(self.install("false", "touch later").returncode, 0)
         self.assertFalse((self.work / "later").exists())
 
+    def test_uv_installs_python_inside_work(self):
+        self.assertEqual(self.install('echo "$UV_PYTHON_INSTALL_DIR" > dir').returncode, 0)
+        self.assertEqual((self.work / "dir").read_text(), f"{self.work}/.ai-cache/uv-python\n")
+
     def test_refuses_files_shared_with_the_pc(self):
         result = self.install(f"ln '{self.secret}' shared")
         self.assertEqual(result.returncode, 1)

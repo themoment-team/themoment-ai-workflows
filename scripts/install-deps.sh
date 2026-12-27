@@ -8,6 +8,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 clean_env=(env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="$PATH" LANG="${LANG:-C.UTF-8}" TMPDIR="${TMPDIR:-/tmp}" CI=1
   # 기본값인 하드링크로 설치하면 AI가 <work>의 파일을 고칠 때 PC 공용 저장소의 같은 파일이 바뀐다
   npm_config_package_import_method=copy UV_LINK_MODE=copy
+  # uv가 내려받는 Python의 기본 위치는 홈 폴더라서 AI의 sandbox에서 실행되지 않는다
+  UV_PYTHON_INSTALL_DIR="$work/.ai-cache/uv-python"
   GRADLE_USER_HOME="$work/.ai-cache/gradle")
 [ -z "${JAVA_HOME:-}" ] || clean_env+=(JAVA_HOME="$JAVA_HOME")
 
