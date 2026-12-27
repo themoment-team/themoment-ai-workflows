@@ -33,17 +33,23 @@ mkdir -p .ai-cache/home
 
 # sandbox 안에서 읽을 수 있게 할 프로그램 폴더를 Codex 설정 형식으로 출력한다
 readable_paths() {
-  local codex_bin node_bin path
-  codex_bin=$(dirname "$(readlink -f "$(command -v codex)")")
-  node_bin=$(dirname "$(readlink -f "$(command -v node)")")
-  for path in "$(dirname "$(command -v codex)")" "$codex_bin/../../.." "$(dirname "$(command -v node)")" "$node_bin/.." \
-    /opt/homebrew /usr/local ${JAVA_HOME:+"$JAVA_HOME"}; do
-    [ -d "$path" ] || continue
-    path=$(cd "$path" && pwd -P)
-    # /usr/bin/node처럼 짧은 경로에서는 위의 ../..가 디스크 전체나 홈 폴더가 된다
-    case "$HOME/" in "${path%/}/"*) continue ;; esac
-    echo "\"$path\" = \"read\""
-  done | awk '!seen[$0]++'
+  local path
+  { program_dirs codex ../../..; program_dirs node ..; printf '%s\n' /opt/homebrew /usr/local "${JAVA_HOME:-}"; } |
+    while IFS= read -r path; do
+      [ -d "$path" ] || continue
+      path=$(cd "$path" && pwd -P)
+      # /usr/bin/node처럼 짧은 경로에서는 위의 ../..가 디스크 전체나 홈 폴더가 된다
+      case "$HOME/" in "${path%/}/"*) continue ;; esac
+      case "$(pwd -P)/" in "${path%/}/"*) continue ;; esac
+      echo "\"$path\" = \"read\""
+    done | awk '!seen[$0]++'
+}
+# <프로그램>이 있는 폴더와, 실제 파일 위치에서 <상대 경로>만큼 올라간 설치 폴더. 프로그램이 없으면 출력하지 않는다
+program_dirs() {
+  local found
+  found=$(command -v "$1") || return 0
+  dirname "$found"
+  echo "$(dirname "$(readlink -f "$found")")/$2"
 }
 
 case "$agent" in

@@ -41,6 +41,6 @@ class ScriptTest(unittest.TestCase):
     def env(self):
         return {"PATH": os.environ["PATH"], "HOME": str(self.home), "GIT_CONFIG_GLOBAL": "/dev/null", "LANG": "C.UTF-8"}
 
-    def run_script(self, name, *args, cwd=None):
+    def run_script(self, name, *args, cwd=None, env=None):
         command = ["bash", str(SCRIPTS / name), *map(str, args)]
-        return subprocess.run(command, cwd=cwd or self.dir, capture_output=True, text=True, env=self.env())
+        return subprocess.run(command, cwd=cwd or self.dir, capture_output=True, text=True, env={**self.env(), **(env or {})})
