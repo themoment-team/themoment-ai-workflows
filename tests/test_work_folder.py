@@ -83,7 +83,7 @@ class PrepareWorkTest(ScriptTest):
             with self.subTest(name):
                 self.git("switch", "-qC", "case", "develop")
                 self.commit({name: "changed"})
-                self.assertEqual(self.prepare("refuse").returncode, 1)
+                self.assertEqual(self.prepare("refuse").returncode, 4)
 
     def test_resolve_accepts_code_changes(self):
         self.commit({"src/a.js": "b\n"})

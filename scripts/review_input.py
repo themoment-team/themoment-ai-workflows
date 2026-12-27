@@ -8,39 +8,39 @@ import json
 import os
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path
-from urllib.parse import quote
 
 import gh
 import review_comments
 
 
+def read_findings(repository, number):
+    """AI에게 줘도 되는 인라인 코멘트: 리뷰 봇, 쓰기 권한이 있는 사람, AI_REVIEWERS의 사람이 단 것."""
+    comments = gh.api_list(f"repos/{repository}/pulls/{number}/comments?")
+    reviewers = {login.strip().lower() for login in os.environ["AI_REVIEWERS"].split(",")}
+    trusted = review_comments.trusted_authors(comments, os.environ["REVIEW_BOT_LOGIN"], partial(gh.permission, repository))
+    trusted |= {c["user"]["login"] for c in comments if c.get("user") and c["user"]["login"].lower() in reviewers}
+    return review_comments.findings(comments, trusted)
+
+
+def write_pull(inputs, pull):
+    (inputs / "pull-request.md").write_text(f"# {pull['title']}\n\n{pull['body'] or ''}\n", encoding="utf-8")
+
+
 def main(work, clean, base, files):
     repository, number = os.environ["GITHUB_REPOSITORY"], int(os.environ["PR"])
     inputs = Path(work, ".ai-in")
-
-    def permission(login):
-        try:
-            return gh.api(f"repos/{repository}/collaborators/{quote(login, safe='')}/permission")["permission"]
-        except (subprocess.CalledProcessError, ValueError, KeyError, TypeError):
-            return None
-
     path = f"repos/{repository}/pulls/{number}"
     # 코멘트를 달 줄은 checkout한 커밋과 맞아야 하므로 AI가 오래 돌기 전에 받아 둔다
     write_json(files, gh.api_list(f"{path}/files?"))
-
-    pull = gh.api(path)
-    (inputs / "pull-request.md").write_text(f"# {pull['title']}\n\n{pull['body'] or ''}\n", encoding="utf-8")
+    write_pull(inputs, gh.api(path))
 
     with open(inputs / "diff.patch", "wb") as output:
         subprocess.run(["git", "-C", clean, "diff", "--no-ext-diff", "--no-textconv", f"{base}...HEAD"],
                        stdout=output, check=True, env={**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null"})
 
-    comments = gh.api_list(f"{path}/comments?")
-    reviewers = {login.strip().lower() for login in os.environ["AI_REVIEWERS"].split(",")}
-    trusted = review_comments.trusted_authors(comments, os.environ["REVIEW_BOT_LOGIN"], permission)
-    trusted |= {c["user"]["login"] for c in comments if c.get("user") and c["user"]["login"].lower() in reviewers}
-    write_json(inputs / "existing-comments.json", review_comments.findings(comments, trusted))
+    write_json(inputs / "existing-comments.json", read_findings(repository, number))
 
 
 def write_json(path, value):

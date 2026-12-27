@@ -306,6 +306,11 @@ class WorkflowFileTest(unittest.TestCase):
         "start-review.yml": (1, {"대상 PR이면 라벨을 붙이고 첫 리뷰어 부르기"}),
         "review.yml": (3, {"대상 PR과 리뷰어의 차례 확인", "대상 PR과 차례를 다시 확인하고 커밋 정하기",
                            "PR 내용, diff, 이미 나온 지적 넣기", "실패했으면 건너뛰었다고 표시하고 다음 리뷰어 부르기"}),
+        "request-fix.yml": (1, {"작성자의 /fix인지 확인하고 반영 작업 부르기"}),
+        "resolve.yml": (4, {"대상 PR, 작성자의 권한, 반영할 것이 있는지 확인", "대상 PR을 다시 확인하고 커밋 정하기",
+                            "AI가 다룰 수 없는 PR을 사람에게 넘기기", "PR 내용, 리뷰 코멘트, CI 실패, 검사 목록 넣기",
+                            "push하고 답글을 달거나 사람에게 넘기기", "CI를 기다린 뒤 리뷰어나 작성자에게 넘기기",
+                            "PR에 실패 알리기"}),
         "watchdog.yml": (1, {"멈춘 리뷰어를 건너뛰고 봇이 리뷰하지 않은 PR 시작하기"}),
     }
 
@@ -340,13 +345,19 @@ class WorkflowFileTest(unittest.TestCase):
 
     def test_only_pinned_checkout_is_used(self):
         for name in self.WORKFLOWS:
-            for action in re.findall(r"uses: (.*)", self.workflow(name)):
+            for action in re.findall(r"\buses: (.*)", self.workflow(name)):
                 with self.subTest(name):
                     self.assertRegex(action, r"^actions/checkout@[0-9a-f]{40} # v")
 
-    def test_only_two_jobs_run_on_a_pc(self):
+    def test_only_three_jobs_run_on_a_pc(self):
         found = [name for name in self.WORKFLOWS for _ in re.findall(r"runs-on: \[self-hosted", self.workflow(name))]
-        self.assertEqual(found, ["implement.yml", "review.yml"])
+        self.assertEqual(found, ["implement.yml", "review.yml", "resolve.yml"])
+
+    def test_no_job_can_write_contents(self):
+        # push는 PC의 gh 로그인으로만 한다
+        for name in self.WORKFLOWS:
+            with self.subTest(name):
+                self.assertNotIn("contents: write", self.workflow(name))
 
 
 if __name__ == "__main__":

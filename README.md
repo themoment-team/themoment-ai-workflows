@@ -16,7 +16,8 @@
 | `prompts/` | AI에게 주는 작업 지시 |
 | `.github/workflows/implement.yml` | `ai-ready` 이슈를 구현하고 PR을 여는 reusable workflow |
 | `.github/workflows/start-review.yml`, `review.yml` | 팀원 AI 리뷰를 순서대로 이어 가는 reusable workflow |
-| `.github/workflows/watchdog.yml` | 멈춘 리뷰 순서를 이어 주는 reusable workflow |
+| `.github/workflows/resolve.yml`, `request-fix.yml` | 리뷰 의견을 작성자 PC에서 한 번에 반영하는 reusable workflow |
+| `.github/workflows/watchdog.yml` | 멈춘 리뷰 순서를 이어 주고 오래 기다리는 반영을 알리는 reusable workflow |
 | `templates/` | 서비스 레포에 두는 파일. `ai.yml`은 서비스 레포의 `.github/workflows/ai.yml`이 된다 |
 | `examples/` | 서비스 레포 설정 예시 |
 | `docs/` | [sandbox에서 되는 검사와 안 되는 검사](docs/sandbox-limits.md) |
@@ -39,6 +40,16 @@
 
 기준 브랜치로 가는 같은 레포의 PR만 리뷰합니다. fork, `hotfix/`, draft PR은 제외합니다. 리뷰는 항상 코멘트이고 approve하지 않습니다.
 한 PR의 리뷰 순서는 한 번만 돕니다. 도중에 사람이 실행을 취소하거나 PR을 draft로 바꾸면 거기서 멈춥니다. 이어 가려면 Actions에서 `ai` 워크플로우를 `review`, PR 번호, 이번 차례의 리뷰어로 실행합니다.
+
+## 리뷰 의견을 반영시키기
+
+1. 리뷰 순서가 끝나면 `ai-generated` PR은 작성자 PC에서 AI가 남은 리뷰 코멘트와 CI 실패를 한 번에 반영합니다. 작성자의 `gh` 로그인으로 커밋 하나를 push하고 코멘트마다 답글을 답니다. 자동 반영은 PR마다 한 번뿐이고 봇에게 다시 리뷰를 부탁하지 않습니다.
+2. 더 반영하려면 PR 작성자가 PR에 `/fix`만 적은 코멘트를 답니다. 사람이 만든 PR에서도 됩니다. 그 PR의 AI 리뷰나 반영이 진행 중이면 시작하지 않고 알려 줍니다.
+3. 반영한 뒤 CI를 20분까지 기다립니다. 통과하면 코멘트를 남긴 사람에게 확인과 approve를 부탁하고, 실패하면 `needs-human` 라벨을 붙이고 작성자에게 알립니다. approve와 머지는 사람만 합니다.
+
+리뷰 봇, 쓰기 권한이 있는 사람, `AI_REVIEWERS`의 사람이 단 인라인 코멘트 중 답글이 없는 것만 반영합니다.
+보호 경로나 의존성을 바꾸는 PR과 사람이 정해야 하는 일은 이유를 적고 `needs-human`으로 넘깁니다. AI의 질문에는 PR 본문에 답을 적고 `/fix`를 답니다.
+작성자 PC가 30분 넘게 응답하지 않으면 PR에 한 번 알리고 계속 기다립니다.
 
 ## PC에서 실행되는 작업 제한
 

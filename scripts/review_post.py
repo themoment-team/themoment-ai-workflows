@@ -42,12 +42,12 @@ def build(ai_review, files, commit):
     return {
         "commit_id": commit,
         "event": "COMMENT",
-        "body": _harmless(f"{HEADER}\n\n{ai_review['summary']}"),
+        "body": harmless(f"{HEADER}\n\n{ai_review['summary']}"),
         "comments": [comment for comment in placed if comment],
     }
 
 
-def _harmless(text):
+def harmless(text):
     """봇이 명령으로 읽는 줄을 보통 글로 바꾼다. 마크다운에서 \\/는 /로 보인다."""
     return SLASH_COMMAND.sub(r"\1\2\\/", BOT_MENTION.sub("", text))[:MAX_BODY]
 
@@ -61,4 +61,4 @@ def _place(comment, valid):
         body = f"(원래 위치 `{path}:{line}`)\n\n{body}"
         path = path if path in valid else next(iter(valid))
         line = min(valid[path], key=lambda candidate: (abs(candidate - line), candidate))
-    return {"path": path, "line": line, "side": "RIGHT", "body": _harmless(body)}
+    return {"path": path, "line": line, "side": "RIGHT", "body": harmless(body)}

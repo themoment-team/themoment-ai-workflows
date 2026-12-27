@@ -1,0 +1,40 @@
+name: request-fix
+
+# 서비스 레포의 ai.yml이 부른다. PR 작성자가 /fix만 적은 코멘트를 달았으면 반영 작업을 부른다.
+on:
+  workflow_call:
+    inputs:
+      pr:
+        description: 코멘트가 달린 PR 번호
+        type: number
+        required: true
+      comment:
+        description: 코멘트 번호. 본문은 넘기지 않고 스크립트가 다시 읽는다
+        type: number
+        required: true
+
+permissions: {}
+
+jobs:
+  request:
+    name: Request fix
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      issues: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: themoment-team/themoment-ai-workflows
+          ref: ${{ job.workflow_sha || 'workflow-sha-missing' }}
+          path: .ai-workflows
+          persist-credentials: false
+      - name: 작성자의 /fix인지 확인하고 반영 작업 부르기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          COMMENT: ${{ inputs.comment }}
+        run: python3 .ai-workflows/scripts/run_resolve.py request

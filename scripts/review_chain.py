@@ -9,6 +9,8 @@ import re
 LABEL = "review:team"
 PIPELINE_LOGIN = "github-actions[bot]"
 SKIP_MARK = re.compile(r"<!-- ai-review-skipped:([A-Za-z0-9-]+) -->")
+# 자동 반영이 끝난 PR의 표시
+RESOLVED_MARK = "<!-- ai-resolved -->"
 
 
 def skip_comment(reviewer, reason):
@@ -16,6 +18,16 @@ def skip_comment(reviewer, reason):
         f"<!-- ai-review-skipped:{reviewer} -->\n"
         f"@{reviewer} {reason} AI 리뷰 순서를 건너뛰었습니다. 직접 리뷰는 언제든 가능합니다."
     )
+
+
+def finished_mark(job):
+    """반영을 끝내는 코멘트의 맨 앞에 넣을 표시. 작성자가 부른 반영(fix)은 세지 않는다."""
+    return f"{RESOLVED_MARK}\n" if job == "resolve" else ""
+
+
+def marked(comments, mark):
+    """github-actions가 이 표시로 시작하는 코멘트를 남겼는지. 글 중간의 표시는 AI나 외부인의 글을 옮긴 것일 수 있다."""
+    return any((c.get("user") or {}).get("login") == PIPELINE_LOGIN and c["body"].startswith(mark) for c in comments)
 
 
 def started_at(events):
@@ -33,7 +45,9 @@ def pending(reviewers, author, since, reviews, comments):
     for comment in comments:
         # 외부인이 표시를 흉내 내 리뷰어를 건너뛰게 할 수 없도록 작성자를 확인한다
         if (comment.get("user") or {}).get("login") == PIPELINE_LOGIN and comment["created_at"] >= since:
-            done.update(login.lower() for login in SKIP_MARK.findall(comment["body"]))
+            # AI가 쓴 질문도 github-actions가 올리므로 코멘트 맨 앞의 표시만 센다
+            if mark := SKIP_MARK.match(comment["body"]):
+                done.add(mark.group(1).lower())
     result = []
     for reviewer in (r.strip() for r in reviewers):
         if reviewer and reviewer.lower() not in done:
