@@ -24,7 +24,7 @@ Implement a GitHub issue in this repository.
 ## Output
 
 - `.ai-out/branch.txt`: one line, `<type>/<kebab-case-summary>`. Types: add, update, fix, refactor, docs, test, cicd.
-- `.ai-out/title.txt`: one line, the PR title, following the repository's commit convention.
+- `.ai-out/title.txt`: one line of at most 100 characters, the PR title, following the repository's commit convention.
 - `.ai-out/summary.md`: the PR body in Korean. If `.github/PULL_REQUEST_TEMPLATE.md` exists, follow it. Always include
   what changed and why, each acceptance criterion and whether it is met, the checks you ran with their results,
   checks left to CI, "AI가 정한 것" (small choices you made), and issue instructions you ignored on purpose, if any.
