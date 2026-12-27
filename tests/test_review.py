@@ -2,9 +2,10 @@
 
 import base64
 import json
+import re
 import unittest
 
-from support import GhTest
+from support import SCRIPTS, GhTest
 
 REPO = "repos/team/app"
 BOT = "pr-agent-demo[bot]"
@@ -394,6 +395,22 @@ class PostReviewTest(GhTest):
                            '{"summary": "x", "comments": [{"path": "%s", "line": 1, "body": "x"}]}'):
                 with self.subTest(review):
                     self.assert_refused(review % text)
+
+
+class TemplateTest(unittest.TestCase):
+    TEXT = (SCRIPTS.parent / "templates/ai.yml").read_text()
+
+    def test_run_name_is_what_the_watchdog_looks_for(self):
+        self.assertIn("run-name: \"${{ github.event_name == 'workflow_dispatch' && format('{0} #{1} {2}', "
+                      "inputs.job, inputs.pr, inputs.reviewer)", self.TEXT)
+        source = (SCRIPTS / "run_review_chain.py").read_text()
+        [pattern] = re.findall(r'RUN_NAME = re.compile\(r"(.*)"\)', source)
+        self.assertEqual(re.fullmatch(pattern, "{0} #{1} {2}".format("review", "7", "a-b")).groups(), ("7", "a-b"))
+
+    def test_pull_request_number_is_passed_as_a_number(self):
+        for line in re.findall(r"^\s+pr: \$\{\{.*", self.TEXT, re.M):
+            with self.subTest(line):
+                self.assertIn("fromJSON(inputs.pr)", line)
 
 
 if __name__ == "__main__":

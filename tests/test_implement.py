@@ -299,26 +299,54 @@ class PublishTest(GhTest):
 
 class WorkflowFileTest(unittest.TestCase):
     ROOT = SCRIPTS.parent
+    # 이 레포의 코드를 내려받는 횟수와 토큰을 쓰는 step
+    WORKFLOWS = {
+        "implement.yml": (2, {"담당자, 권한, 중복 PR 확인", "이슈의 제목과 본문, 검사 목록 넣기", "PR을 열거나 사람에게 넘기기",
+                              "이슈에 실패 알리기"}),
+        "start-review.yml": (1, {"대상 PR이면 라벨을 붙이고 첫 리뷰어 부르기"}),
+        "review.yml": (3, {"대상 PR과 리뷰어의 차례 확인", "대상 PR과 차례를 다시 확인하고 커밋 정하기",
+                           "PR 내용, diff, 이미 나온 지적 넣기", "실패했으면 건너뛰었다고 표시하고 다음 리뷰어 부르기"}),
+        "watchdog.yml": (1, {"멈춘 리뷰어를 건너뛰고 봇이 리뷰하지 않은 PR 시작하기"}),
+    }
+
+    def workflow(self, name):
+        return (self.ROOT / ".github/workflows" / name).read_text()
+
+    def test_every_workflow_is_checked(self):
+        names = {path.name for path in (self.ROOT / ".github/workflows").glob("*.yml")}
+        self.assertEqual(names - {"ci.yml"}, set(self.WORKFLOWS))
 
     def test_expressions_never_reach_the_shell(self):
-        for path in (self.ROOT / ".github/workflows/implement.yml", self.ROOT / "templates/ai.yml"):
+        for path in (*(self.ROOT / ".github/workflows" / name for name in self.WORKFLOWS), self.ROOT / "templates/ai.yml"):
             for line in path.read_text().splitlines():
                 if "${{" in line:
                     with self.subTest(line):
-                        self.assertRegex(line, r"^\s+[\w-]+: ")
+                        self.assertRegex(line, r"^\s*[\w-]+: ")
                         self.assertNotRegex(line, r"^\s+(- )?run:")
 
     def test_missing_workflow_commit_does_not_fall_back_to_main(self):
-        text = (self.ROOT / ".github/workflows/implement.yml").read_text()
-        self.assertEqual(text.count("ref: ${{ job.workflow_sha || 'workflow-sha-missing' }}"), 2)
-        self.assertEqual(text.count("job.workflow_sha"), 2)
+        for name, (count, _) in self.WORKFLOWS.items():
+            with self.subTest(name):
+                text = self.workflow(name)
+                self.assertEqual(text.count("ref: ${{ job.workflow_sha || 'workflow-sha-missing' }}"), count)
+                self.assertEqual(text.count("job.workflow_sha"), count)
 
     def test_tokens_only_in_steps_that_need_them(self):
-        text = (self.ROOT / ".github/workflows/implement.yml").read_text()
-        steps = re.split(r"\n      - ", text)
-        with_token = {step.split("\n")[0] for step in steps if "github.token" in step}
-        self.assertEqual(with_token, {f"name: {name}" for name in (
-            "담당자, 권한, 중복 PR 확인", "이슈의 제목과 본문, 검사 목록 넣기", "PR을 열거나 사람에게 넘기기", "이슈에 실패 알리기")})
+        for name, (_, expected) in self.WORKFLOWS.items():
+            with self.subTest(name):
+                steps = re.split(r"\n      - ", self.workflow(name))
+                with_token = {step.split("\n")[0] for step in steps if "github.token" in step}
+                self.assertEqual(with_token, {f"name: {step}" for step in expected})
+
+    def test_only_pinned_checkout_is_used(self):
+        for name in self.WORKFLOWS:
+            for action in re.findall(r"uses: (.*)", self.workflow(name)):
+                with self.subTest(name):
+                    self.assertRegex(action, r"^actions/checkout@[0-9a-f]{40} # v")
+
+    def test_only_two_jobs_run_on_a_pc(self):
+        found = [name for name in self.WORKFLOWS for _ in re.findall(r"runs-on: \[self-hosted", self.workflow(name))]
+        self.assertEqual(found, ["implement.yml", "review.yml"])
 
 
 if __name__ == "__main__":

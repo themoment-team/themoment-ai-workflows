@@ -1,0 +1,154 @@
+name: review
+
+# 서비스 레포의 ai.yml이 workflow_dispatch로 부른다. 리뷰어 한 명의 PC에서 AI가 PR을 리뷰하고 다음 리뷰어를 부른다.
+on:
+  workflow_call:
+    inputs:
+      pr:
+        description: PR 번호
+        type: number
+        required: true
+      reviewer:
+        description: 이번 차례의 리뷰어. runner의 라벨이기도 하다
+        type: string
+        required: true
+      reviewers:
+        description: 리뷰어 순서(쉼표로 구분)
+        type: string
+        default: ""
+      bot:
+        description: 리뷰 봇의 GitHub 아이디
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  check:
+    name: Check reviewer
+    # 통과하기 전에는 팀원 PC에 작업을 보내지 않는다. dispatch로 아무 PC나 고를 수 없게 한다
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: themoment-team/themoment-ai-workflows
+          ref: ${{ job.workflow_sha || 'workflow-sha-missing' }}
+          path: .ai-workflows
+          persist-credentials: false
+      - name: 대상 PR과 리뷰어의 차례 확인
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          REVIEWER: ${{ inputs.reviewer }}
+          AI_REVIEWERS: ${{ inputs.reviewers }}
+        run: python3 .ai-workflows/scripts/run_review_chain.py check
+
+  review:
+    name: Review
+    needs: check
+    if: needs.check.outputs.sha != ''
+    runs-on: [self-hosted, "${{ inputs.reviewer }}"]
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    env:
+      CONFIG: config/.github/ai-workflows.json
+      PR: ${{ inputs.pr }}
+      REVIEWER: ${{ inputs.reviewer }}
+      AI_REVIEWERS: ${{ inputs.reviewers }}
+    steps:
+      - name: 작업 폴더 비우기
+        run: find "${GITHUB_WORKSPACE:?}" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: themoment-team/themoment-ai-workflows
+          ref: ${{ job.workflow_sha || 'workflow-sha-missing' }}
+          path: .ai-workflows
+          persist-credentials: false
+      - name: PC의 gh 로그인이 리뷰어인지 확인
+        run: bash .ai-workflows/scripts/check-login.sh "$REVIEWER"
+
+      # 설정은 항상 기본 브랜치의 파일을 쓴다
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/${{ github.event.repository.default_branch }}
+          path: config
+          sparse-checkout: .github/ai-workflows.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      # PC를 기다리는 동안 PR이 바뀌었을 수 있다. 리뷰할 커밋도 여기서 정한다
+      - name: 대상 PR과 차례를 다시 확인하고 커밋 정하기
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 .ai-workflows/scripts/run_review_chain.py check
+          grep -q '^sha=.' "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.target.outputs.sha }}
+          path: clean
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: AI의 작업 폴더 만들기
+        env:
+          BASE_BRANCH: ${{ steps.target.outputs.base }}
+        run: bash .ai-workflows/scripts/prepare-work.sh clean work "origin/$BASE_BRANCH" restore
+      - name: PR 내용, diff, 이미 나온 지적 넣기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_BRANCH: ${{ steps.target.outputs.base }}
+          REVIEW_BOT_LOGIN: ${{ inputs.bot }}
+        run: python3 .ai-workflows/scripts/review_input.py work clean "origin/$BASE_BRANCH" files.json
+
+      - name: AI가 sandbox 안에서 리뷰
+        timeout-minutes: 40
+        run: |
+          bash .ai-workflows/scripts/run-logged.sh ai-log.txt \
+            bash .ai-workflows/scripts/run-agent.sh work .ai-workflows/prompts/review.md review "$CONFIG"
+
+      - name: 리뷰어의 계정으로 리뷰 올리기
+        env:
+          COMMIT: ${{ steps.target.outputs.sha }}
+        run: python3 .ai-workflows/scripts/post_review.py work files.json "$COMMIT"
+
+  next:
+    name: Call next reviewer
+    needs: [check, review]
+    # 리뷰가 실패하거나 제한 시간을 넘겨도 이어 간다. check가 거부한 요청은 이어 가지 않는다.
+    # 실행 전체가 취소된 경우는 watchdog이 이미 다음을 불렀거나 사람이 멈춘 것이다
+    if: ${{ !cancelled() && (needs.check.outputs.sha != '' || needs.check.result == 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      issues: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: themoment-team/themoment-ai-workflows
+          ref: ${{ job.workflow_sha || 'workflow-sha-missing' }}
+          path: .ai-workflows
+          persist-credentials: false
+      - name: 실패했으면 건너뛰었다고 표시하고 다음 리뷰어 부르기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          REVIEWER: ${{ inputs.reviewer }}
+          AI_REVIEWERS: ${{ inputs.reviewers }}
+          RESULT: ${{ needs.review.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 .ai-workflows/scripts/run_review_chain.py next
