@@ -18,6 +18,7 @@ import time
 from datetime import datetime, timedelta
 
 import gh
+import notify_discord
 import pull_request
 import repo_config
 import review_chain
@@ -93,6 +94,7 @@ def finish_turn(pull, reviewer, skipped_because=None):
     waiting = waiting_reviewers(pull, since)
     if skipped_because and waiting[:1] == [reviewer]:
         gh.comment(REPOSITORY, pull["number"], review_chain.skip_comment(reviewer, skipped_because))
+        notify_discord.main("reviewer-skipped", pull["html_url"], reviewer)
     # 방금 올린 리뷰나 표시가 아직 조회되지 않아도 같은 사람을 다시 부르지 않는다
     call_next(pull, [login for login in waiting if login != reviewer])
 
@@ -167,6 +169,8 @@ def notify_if_resolve_waits(run, base, now):
         return
     gh.comment(REPOSITORY, pull["number"], f"{mark}\n@{pull['user']['login']} PC(runner)가 30분 넘게 응답하지 않아 "
                                            f"[리뷰 반영]({run['html_url']})이 기다리고 있습니다. runner를 켜면 이어서 진행합니다.")
+    # 위의 표시가 남았으므로 알림에 실패해도 다시 보내지 않는다
+    notify_discord.main("no-response", pull["html_url"], pull["user"]["login"])
 
 
 def start_if_bot_is_late(pull, base, now):

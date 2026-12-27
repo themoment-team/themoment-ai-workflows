@@ -47,6 +47,12 @@ def closes(body, issue):
     return re.search(rf"{CLOSING}#{int(issue)}\b", body or "", re.I) is not None
 
 
+def closed_issue(body):
+    """PR 본문에서 마지막으로 닫는 이슈 번호. publish_result.py가 맨 끝에 적는다. 없으면 None."""
+    found = re.findall(rf"{CLOSING}#(\d+)\b", body or "", re.I)
+    return int(found[-1]) if found else None
+
+
 def without_closing(text):
     """AI가 쓴 글에서 이슈를 닫는 단어를 지우고 번호만 남긴다. 머지할 때 다른 이슈가 닫히지 않게 한다."""
     return re.sub(rf"{CLOSING}(?=[\w./-]*#\d|https?://)", "", text, flags=re.I)

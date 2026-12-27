@@ -19,10 +19,12 @@ from pathlib import Path
 
 import ci_status
 import gh
+import notify_discord
 import review_chain
 import review_comments
 import review_input
 import review_post
+import risk
 from publish_result import CHECKS
 from run_review_chain import (REPOSITORY, base_branch, dispatch, get_comments, get_events, get_pull, is_generated,
                               skip_reason, waiting_reviewers)
@@ -131,10 +133,10 @@ def wait_for_ci(read, sleep):
     return ("passed" if found else "none"), []
 
 
-def reviewers_to_mention(number, author):
+def reviewers_to_mention(findings, author):
     """인라인 코멘트를 남긴 사람. 없으면 AI_REVIEWERS에서 작성자가 아닌 첫 사람."""
     excluded = {author.lower(), os.environ["REVIEW_BOT_LOGIN"].lower()}
-    users = [found["user"] for found in review_input.read_findings(REPOSITORY, number)]
+    users = [found["user"] for found in findings]
     people = [user for user in dict.fromkeys(users) if user.lower() not in excluded]
     return people or review_chain.pending(os.environ["AI_REVIEWERS"].split(","), author, "", [], [])[:1]
 
@@ -158,16 +160,23 @@ def finish(number, interval=CI_INTERVAL):
     done = f"AI가 리뷰 의견을 반영했습니다({commit})." if commit else "AI가 이번에 바꾼 코드는 없습니다."
     if checks not in ("", "skipped"):
         done += f" 별도 sandbox 검사: {CHECKS.get(checks, '실패')}."
+    comments, trusted = review_input.read_comments(REPOSITORY, number)
+    findings, outcomes = review_comments.findings(comments, trusted), review_comments.outcomes(comments, trusted)
+    left = [found for found in findings if outcomes[found["id"]] != "applied"]
+    risks = risk.report(risk.signals(gh.api_list(f"repos/{REPOSITORY}/pulls/{number}/files?"), left, risk.load_rules()))
     if state == "failed":
         names = "\n".join(f"- [{review_post.harmless(found['name'])}]({found['url']})" for found in failed)
-        comment(number, f"@{author} {done} CI가 실패했습니다. 다시 시도하지 않으니 직접 확인해 주세요.\n\n{names}")
+        comment(number, f"{review_chain.HANDED_OVER_MARK}\n@{author} {done} CI가 실패했습니다. "
+                        f"다시 시도하지 않으니 직접 확인해 주세요.\n\n{names}\n\n{risks}")
         gh.add_label(REPOSITORY, number, "needs-human")
+        notify_discord.main("job-failed", pull["html_url"], author)
         return
-    people = reviewers_to_mention(number, author)
+    people = reviewers_to_mention(findings, author)
     ask = "확인하고 문제가 없으면 approve해 주세요." if people else "확인할 리뷰어를 정해 주세요."
-    comment(number, f"{' '.join(f'@{login}' for login in people or [author])} {done} {RESULTS[state]} {ask}")
+    comment(number, f"{' '.join(f'@{login}' for login in people or [author])} {done} {RESULTS[state]} {ask}\n\n{risks}")
     if state == "passed":
         gh.remove_label(REPOSITORY, number, "needs-human")
+    notify_discord.main("merge-approval", pull["html_url"], *(people or [author]))
 
 
 def fail(number):
@@ -179,6 +188,7 @@ def fail(number):
     author = (pull["user"] or {}).get("login", "")
     comment(number, f"@{author} 리뷰 의견을 반영하는 작업이 실패했습니다. [실행 기록]({os.environ['RUN_URL']})을 확인한 뒤 "
                     "PR에 `/fix`만 적으면 다시 시도합니다.")
+    notify_discord.main("job-failed", os.environ["RUN_URL"], author)
 
 
 COMMANDS = {"request": request, "check": check, "input": write_input, "finish": finish, "fail": fail}

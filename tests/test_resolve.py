@@ -13,6 +13,7 @@ import run_resolve  # noqa: E402
 
 PIPELINE = "github-actions[bot]"
 MARK = "<!-- ai-resolved -->"
+HANDED_OVER = "<!-- ai-needs-human -->"
 RUNS = f"GET {REPO}/actions/workflows/ai.yml/runs?event=workflow_dispatch&per_page=100"
 
 
@@ -37,7 +38,11 @@ class ResolveTest(ChainTest):
         self.finished_chain()
         self.responses[f"GET {REPO}/collaborators/author/permission"] = {"permission": "write"}
         self.comments(finding(1, BOT, kind="Bot"))
+        self.files()
         self.ci()
+
+    def files(self, *files):
+        self.responses[page("pulls/7/files?")] = list(files)
 
     def finished_chain(self, *comments, pull=None):
         reviews = [{"user": {"login": login}, "submitted_at": LATER} for login in ("a", "b")]
@@ -329,7 +334,7 @@ class PublishTest(GhTest):
         self.assertEqual(self.remote_head(), self.head)
         [comment, label] = self.calls("POST")
         body = comment["body"]["body"]
-        self.assertTrue(body.startswith((f"{MARK}\n" if job == "resolve" else "") + "**결정 필요:**"), body)
+        self.assertTrue(body.startswith((f"{MARK}\n" if job == "resolve" else "") + f"{HANDED_OVER}\n**결정 필요:**"), body)
         self.assertIn(text, body)
         self.assertIn("@author", body)
         self.assertEqual(label["body"], {"labels": ["needs-human"]})
@@ -560,7 +565,7 @@ class FinishTest(ResolveTest):
             with self.subTest(state):
                 self.ci(**state)
                 [body] = self.finish()
-                self.assertTrue(body.startswith(f"{MARK}\n@author "), body)
+                self.assertTrue(body.startswith(f"{MARK}\n{HANDED_OVER}\n@author "), body)
                 self.assertIn("- [lint](https://ci/1)", body)
                 self.assertNotIn("[test]", body)
                 self.assertEqual(body.count("@"), 1)
@@ -595,6 +600,30 @@ class FinishTest(ResolveTest):
     def test_closed_pull_request_is_left_alone(self):
         self.finished_chain(pull={**self.pull, "state": "closed"})
         self.assertEqual(self.finish(), [])
+
+    def test_risk_is_written_in_the_same_comment(self):
+        self.responses[f"GET {REPO}/collaborators/stranger/permission"] = {"permission": "read"}
+        self.comments(finding(1, "a", "[security] 가"), finding(2, "a", "[security] 나"), finding(3, "a", "[security] 다"),
+                      finding(4, "stranger", "[security] 라"),
+                      finding(5, PIPELINE, "반영함.", "Bot", in_reply_to_id=1),
+                      finding(6, PIPELINE, "반영 안 함. 이유", "Bot", in_reply_to_id=2),
+                      finding(7, "stranger", "반영함", in_reply_to_id=3))
+        self.files({"filename": "db/a`\n@everyone /fix.sql", "changes": 1})
+        for conclusion in ("success", "failure"):
+            with self.subTest(conclusion):
+                self.ci([check_run(conclusion=conclusion)])
+                [body] = self.finish()
+                self.assertIn("\n\n**위험도 참고**\n\n- **DB 마이그레이션·스키마**: ", body)
+                self.assertIn("(`db/a' ＠everyone /fix.sql`)", body)
+                self.assertIn("지적이 2개 있습니다", body)
+                self.assertEqual(body.count("@"), 1)
+
+    def test_no_risk_does_not_claim_safety(self):
+        self.ci([check_run()])
+        self.files({"filename": "src/a.ts", "changes": 400})
+        [body] = self.finish()
+        self.assertTrue(body.endswith("**위험도 참고**\n\n눈에 띄는 위험 신호 없음"), body)
+        self.assertNotIn("안전", body)
 
 
 class FailTest(ResolveTest):

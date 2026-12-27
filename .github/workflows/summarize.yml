@@ -1,0 +1,45 @@
+name: summarize
+
+# 서비스 레포의 ai.yml이 PR이 닫혔을 때 부른다. 머지된 ai-generated PR의 처리 결과를 코멘트 하나로 요약한다.
+# PR 쪽 워크플로우 파일로 도는 이벤트이므로 팀원 PC의 job과 웹훅을 두지 않는다.
+on:
+  workflow_call:
+    inputs:
+      pr:
+        description: PR 번호
+        type: number
+        required: true
+      reviewers:
+        description: 리뷰어 순서(쉼표로 구분)
+        type: string
+        default: ""
+      bot:
+        description: 리뷰 봇의 GitHub 아이디
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  summarize:
+    name: Summarize
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: themoment-team/themoment-ai-workflows
+          ref: ${{ job.workflow_sha || 'workflow-sha-missing' }}
+          path: .ai-workflows
+          persist-credentials: false
+      - name: 머지된 PR의 처리 결과를 코멘트로 요약하기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          AI_REVIEWERS: ${{ inputs.reviewers }}
+          REVIEW_BOT_LOGIN: ${{ inputs.bot }}
+        run: python3 .ai-workflows/scripts/summarize.py

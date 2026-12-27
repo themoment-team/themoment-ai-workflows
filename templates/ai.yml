@@ -2,7 +2,7 @@
 name: ai
 
 # watchdog이 'review #<PR> <리뷰어>'로 리뷰 작업을, 'resolve #<PR>'과 'fix #<PR>'로 반영 작업을 찾는다
-run-name: "${{ github.event_name == 'workflow_dispatch' && format('{0} #{1} {2}', inputs.job, inputs.pr, inputs.reviewer) || github.event_name == 'issues' && format('issue #{0} {1}', github.event.issue.number, github.event.label.name) || github.event_name == 'pull_request_review' && format('review submitted #{0}', github.event.pull_request.number) || github.event_name == 'issue_comment' && format('comment #{0}', github.event.issue.number) || 'watchdog' }}"
+run-name: "${{ github.event_name == 'workflow_dispatch' && format('{0} #{1} {2}', inputs.job, inputs.pr, inputs.reviewer) || github.event_name == 'issues' && format('issue #{0} {1}', github.event.issue.number, github.event.label.name) || github.event_name == 'pull_request_review' && format('review submitted #{0}', github.event.pull_request.number) || github.event_name == 'issue_comment' && format('comment #{0}', github.event.issue.number) || github.event_name == 'pull_request' && format('closed #{0}', github.event.pull_request.number) || 'watchdog' }}"
 
 on:
   issues:
@@ -11,6 +11,9 @@ on:
     types: [submitted]
   issue_comment:
     types: [created]
+  # PR 쪽의 이 파일로 돌기 때문에 GitHub 기본 runner에서 요약만 한다
+  pull_request:
+    types: [closed]
   workflow_dispatch:
     inputs:
       job:
@@ -44,6 +47,8 @@ jobs:
     uses: themoment-team/themoment-ai-workflows/.github/workflows/implement.yml@main
     with:
       issue: ${{ github.event.issue.number }}
+    secrets:
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
 
   start-review:
     if: >-
@@ -80,6 +85,8 @@ jobs:
       reviewer: ${{ inputs.reviewer }}
       reviewers: ${{ vars.AI_REVIEWERS }}
       bot: ${{ vars.REVIEW_BOT_LOGIN }}
+    secrets:
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
 
   request-fix:
     # 여기서는 대충 거르고, /fix만 적었는지와 권한은 스크립트가 확인한다
@@ -118,6 +125,27 @@ jobs:
       job: ${{ inputs.job }}
       reviewers: ${{ vars.AI_REVIEWERS }}
       bot: ${{ vars.REVIEW_BOT_LOGIN }}
+    secrets:
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+
+  summarize:
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.merged &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'ai-generated')
+    # 두 번 실행해도 늦은 쪽이 이미 올린 요약을 보고 끝난다
+    concurrency:
+      group: summarize-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: write
+    uses: themoment-team/themoment-ai-workflows/.github/workflows/summarize.yml@main
+    with:
+      pr: ${{ github.event.pull_request.number }}
+      reviewers: ${{ vars.AI_REVIEWERS }}
+      bot: ${{ vars.REVIEW_BOT_LOGIN }}
 
   watchdog:
     if: github.event_name == 'schedule'
@@ -132,3 +160,5 @@ jobs:
     uses: themoment-team/themoment-ai-workflows/.github/workflows/watchdog.yml@main
     with:
       reviewers: ${{ vars.AI_REVIEWERS }}
+    secrets:
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}

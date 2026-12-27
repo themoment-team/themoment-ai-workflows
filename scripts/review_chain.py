@@ -11,6 +11,9 @@ PIPELINE_LOGIN = "github-actions[bot]"
 SKIP_MARK = re.compile(r"<!-- ai-review-skipped:([A-Za-z0-9-]+) -->")
 # 자동 반영이 끝난 PR의 표시
 RESOLVED_MARK = "<!-- ai-resolved -->"
+# 사람에게 넘긴 코멘트의 표시. 반영을 끝낸 표시가 있으면 그 뒤에 온다
+HANDED_OVER_MARK = "<!-- ai-needs-human -->"
+HANDED_OVER = re.compile(rf"(?:{RESOLVED_MARK}\n)?{HANDED_OVER_MARK}\n")
 
 
 def skip_comment(reviewer, reason):
@@ -25,9 +28,25 @@ def finished_mark(job):
     return f"{RESOLVED_MARK}\n" if job == "resolve" else ""
 
 
+def by_pipeline(comments):
+    """github-actions가 쓴 코멘트. 글 중간의 표시는 AI나 외부인의 글을 옮긴 것일 수 있어, 표시는 이 코멘트들의 맨 앞만 본다."""
+    return [c for c in comments if (c.get("user") or {}).get("login") == PIPELINE_LOGIN]
+
+
 def marked(comments, mark):
-    """github-actions가 이 표시로 시작하는 코멘트를 남겼는지. 글 중간의 표시는 AI나 외부인의 글을 옮긴 것일 수 있다."""
-    return any((c.get("user") or {}).get("login") == PIPELINE_LOGIN and c["body"].startswith(mark) for c in comments)
+    """github-actions가 이 표시로 시작하는 코멘트를 남겼는지."""
+    return any(c["body"].startswith(mark) for c in by_pipeline(comments))
+
+
+def handed_over(comments):
+    """사람에게 넘긴 코멘트들의 글. 표시는 뺀다."""
+    return [c["body"][found.end():] for c in by_pipeline(comments) if (found := HANDED_OVER.match(c["body"]))]
+
+
+def skipped(comments, since=""):
+    """since부터 건너뛴 리뷰어."""
+    return [mark.group(1) for c in by_pipeline(comments)
+            if c["created_at"] >= since and (mark := SKIP_MARK.match(c["body"]))]
 
 
 def started_at(events):
@@ -42,12 +61,7 @@ def pending(reviewers, author, since, reviews, comments):
     for review in reviews:
         if review.get("user") and (review.get("submitted_at") or "") >= since:
             done.add(review["user"]["login"].lower())
-    for comment in comments:
-        # 외부인이 표시를 흉내 내 리뷰어를 건너뛰게 할 수 없도록 작성자를 확인한다
-        if (comment.get("user") or {}).get("login") == PIPELINE_LOGIN and comment["created_at"] >= since:
-            # AI가 쓴 질문도 github-actions가 올리므로 코멘트 맨 앞의 표시만 센다
-            if mark := SKIP_MARK.match(comment["body"]):
-                done.add(mark.group(1).lower())
+    done.update(login.lower() for login in skipped(comments, since))
     result = []
     for reviewer in (r.strip() for r in reviewers):
         if reviewer and reviewer.lower() not in done:

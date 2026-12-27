@@ -13,6 +13,7 @@ from pathlib import Path
 
 import gh
 import pull_request
+import review_chain
 
 SCRIPTS = Path(__file__).resolve().parent
 CHECKS = {"success": "통과", "ci": "담당자 PC에서 지원하지 않아 CI에 맡김"}
@@ -41,12 +42,21 @@ def refuse_secrets(text):
             sys.exit(1)
 
 
-def hand_over(repository, issue, text):
-    """이슈나 PR에 남기고 사람을 기다린다. AI가 정한 파일 이름도 들어가므로 올리기 전에 검사한다."""
+def write_output(name, value):
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        output.write(f"{name}={value}\n")
+
+
+def hand_over(repository, issue, text, mark=""):
+    """이슈나 PR에 남기고 사람을 기다린다. AI가 정한 파일 이름도 들어가므로 올리기 전에 검사한다.
+
+    웹훅은 PC에 넘기지 않으므로, Discord에는 GitHub 기본 runner의 job이 handed_over를 보고 알린다.
+    """
     refuse_secrets(text)
-    gh.comment(repository, issue, text)
+    gh.comment(repository, issue, f"{mark}{review_chain.HANDED_OVER_MARK}\n{text}")
     gh.add_label(repository, issue, "needs-human")
     gh.remove_label(repository, issue, "ai-ready")
+    write_output("handed_over", "true")
     print("사람의 결정이 필요해 코멘트를 남겼습니다.")
 
 
