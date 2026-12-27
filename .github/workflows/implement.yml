@@ -27,6 +27,7 @@ jobs:
       pull-requests: read
     outputs:
       owner: ${{ steps.check.outputs.owner }}
+      handed_over: ${{ steps.check.outputs.handed_over }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,7 +35,7 @@ jobs:
           ref: ${{ job.workflow_sha || 'workflow-sha-missing' }}
           path: .ai-workflows
           persist-credentials: false
-      - name: 담당자, 권한, 중복 PR 확인
+      - name: 담당자, 권한, 중복 PR, 라이브러리 승인 줄 확인
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
@@ -44,7 +45,7 @@ jobs:
   implement:
     name: Implement
     needs: check
-    if: needs.check.outputs.owner != ''
+    if: needs.check.outputs.owner != '' && needs.check.outputs.handed_over != 'true'
     runs-on: [self-hosted, "${{ needs.check.outputs.owner }}"]
     # job의 제한 시간을 넘기면 실패가 아니라 취소로 끝날 수 있어, 오래 걸리는 step의 제한 시간 합보다 길게 둔다
     timeout-minutes: 150
@@ -53,7 +54,7 @@ jobs:
       issues: write
       pull-requests: write
     outputs:
-      handed_over: ${{ steps.publish.outputs.handed_over }}
+      handed_over: ${{ steps.refused.outputs.handed_over || steps.publish.outputs.handed_over }}
     env:
       CONFIG: config/.github/ai-workflows.json
       ISSUE: ${{ inputs.issue }}
@@ -103,8 +104,22 @@ jobs:
       - name: 의존성 설치
         timeout-minutes: 30
         run: bash .ai-workflows/scripts/install-deps.sh work "$CONFIG"
+      # 담당자가 이슈의 결정 사항에서 승인한 것만 설치하고 clean에 따로 커밋한다. 승인이 없으면 아무것도 하지 않는다
+      - name: 승인한 라이브러리 설치
+        id: approved
+        timeout-minutes: 15
+        env:
+          GIT_EMAIL: ${{ steps.login.outputs.email }}
+        run: python3 .ai-workflows/scripts/approved_packages.py install work clean refused.txt
+      - name: 설치할 수 없는 승인을 사람에게 넘기기
+        id: refused
+        if: steps.approved.outputs.result == 'refused'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .ai-workflows/scripts/approved_packages.py refused refused.txt
 
       - name: AI가 sandbox 안에서 구현
+        if: steps.approved.outputs.result == 'ready'
         timeout-minutes: 60
         run: |
           bash .ai-workflows/scripts/run-logged.sh ai-log.txt \
@@ -113,7 +128,7 @@ jobs:
       # 실패해도 PR은 열고 결과를 본문에 적는다
       - name: 별도 sandbox에서 검사
         id: checks
-        if: steps.config.outputs.isolated == 'true'
+        if: steps.approved.outputs.result == 'ready' && steps.config.outputs.isolated == 'true'
         continue-on-error: true
         timeout-minutes: 30
         run: |
@@ -128,17 +143,20 @@ jobs:
 
       - name: PR을 열거나 사람에게 넘기기
         id: publish
+        if: steps.approved.outputs.result == 'ready'
         env:
           GH_TOKEN: ${{ github.token }}
           GIT_EMAIL: ${{ steps.login.outputs.email }}
           BASE_BRANCH: ${{ steps.config.outputs.base_branch }}
           CHECKS: ${{ steps.checks.outputs.result || steps.checks.outcome }}
+          PACKAGES: ${{ steps.approved.outputs.packages }}
         run: python3 .ai-workflows/scripts/publish_result.py work clean
 
   notify:
     name: Notify
     needs: [check, implement]
-    if: needs.implement.outputs.handed_over == 'true'
+    # check에서 넘기면 implement를 건너뛰는데, 상태 함수가 없으면 이 job도 함께 건너뛴다
+    if: ${{ !cancelled() && (needs.check.outputs.handed_over == 'true' || needs.implement.outputs.handed_over == 'true') }}
     # 알리지 못해도 실행 결과는 바뀌지 않는다
     continue-on-error: true
     runs-on: ubuntu-latest

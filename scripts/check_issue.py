@@ -1,11 +1,13 @@
 """ai-ready 이슈를 담당자 PC에서 실행해도 되는지 GitHub 기본 runner에서 먼저 확인한다.
 
 통과하면 GITHUB_OUTPUT에 owner=<담당자>를 쓴다. 거부하면 이유를 이슈에 코멘트하고 owner를 쓰지 않는다.
+라이브러리 승인 줄이 틀렸으면 사람에게 넘기고 owner와 handed_over를 함께 쓴다.
 """
 
 import os
 from functools import partial
 
+import approved_packages
 import gh
 import pull_request
 
@@ -44,7 +46,12 @@ def main():
         gh.comment(repository, number, f"AI 작업을 시작하지 않았습니다. {reason}\n\n"
                                        "해결한 뒤 `ai-ready` 라벨을 뗐다가 다시 붙여 주세요.")
         return
-    gh.remove_label(repository, number, "needs-human")
+    try:
+        approved_packages.parse(issue.get("body") or "")
+    except approved_packages.Refused as error:
+        approved_packages.hand_over(error)
+    else:
+        gh.remove_label(repository, number, "needs-human")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write(f"owner={issue['assignees'][0]['login']}\n")
 
